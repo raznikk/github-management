@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import re
 import time
+from base64 import b64encode
 from pathlib import Path
 from typing import Any
 
 import httpx
+from nacl import public
 
 from gh_iac.core.secrets import SecretString
 from gh_iac.mock.fixtures import default_seed_data
@@ -41,6 +43,8 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         else:
             self.db = seed_data if seed_data is not None else default_seed_data()
         self.remaining = 5000
+        self._mock_priv_key = public.PrivateKey.generate()
+        self._mock_pub_key_b64 = b64encode(bytes(self._mock_priv_key.public_key)).decode("ascii")
 
     def _persist(self) -> None:
         if self.state_file is None:
@@ -148,6 +152,23 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         m = re.fullmatch(r"/orgs/([^/]+)/teams/([^/]+)/external-groups", path)
         if m:
             return self._handle_team_external_group(method, m.group(1), m.group(2), body)
+
+        # Actions Secrets Public Key & CRUD (Org & Repo)
+        m = re.fullmatch(r"/orgs/([^/]+)/actions/secrets/public-key", path)
+        if m and method == "GET":
+            return self._response(200, {"key_id": "mock-org-key-1", "key": self._mock_pub_key_b64})
+        m = re.fullmatch(r"/orgs/([^/]+)/actions/secrets/([^/]+)", path)
+        if m:
+            return self._handle_actions_secret(method, f"org:{m.group(1)}", m.group(2), body)
+
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/actions/secrets/public-key", path)
+        if m and method == "GET":
+            return self._response(200, {"key_id": "mock-repo-key-1", "key": self._mock_pub_key_b64})
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/actions/secrets/([^/]+)", path)
+        if m:
+            return self._handle_actions_secret(
+                method, f"repo:{m.group(1)}/{m.group(2)}", m.group(3), body
+            )
 
         return self._response(404, {"message": f"Mock endpoint not found: {method} {path}"})
 
@@ -526,6 +547,34 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
             return self._response(200, mappings[key])
         if method == "DELETE":
             mappings.pop(key, None)
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_actions_secret(
+        self, method: str, scope: str, name: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        secrets_db: dict[str, dict[str, dict[str, Any]]] = self.db.setdefault("actions_secrets", {})
+        bucket = secrets_db.setdefault(scope, {})
+        if method == "GET":
+            if name not in bucket:
+                return self._response(404, {"message": "Secret not found"})
+            return self._response(200, bucket[name])
+        if method == "PUT":
+            existed = name in bucket
+            entry = {
+                "name": name,
+                "visibility": body.get("visibility", "private"),
+                "key_id": body.get("key_id"),
+                "has_encrypted_value": bool(body.get("encrypted_value")),
+            }
+            bucket[name] = entry
+            self._persist()
+            return self._response(204 if existed else 201)
+        if method == "DELETE":
+            if name not in bucket:
+                return self._response(404, {"message": "Secret not found"})
+            del bucket[name]
             self._persist()
             return self._response(204)
         return self._response(405, {"message": "Method Not Allowed"})

@@ -16,8 +16,10 @@ ResourceKind = Literal[
     "emu_external_group",
     "emu_team_mapping",
     "organization",
+    "organization_secret",
     "team",
     "repository",
+    "repository_secret",
     "ruleset",
 ]
 SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
@@ -29,8 +31,10 @@ SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
     "emu_external_group",
     "emu_team_mapping",
     "organization",
+    "organization_secret",
     "team",
     "repository",
+    "repository_secret",
     "ruleset",
 )
 
