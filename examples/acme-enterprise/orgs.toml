@@ -2,3 +2,37 @@
 login = "acme"
 description = "Acme Engineering Organization (Managed by gh-iac)"
 two_factor_requirement_enabled = true
+
+[organization_ruleset.org-protect-main]
+org = "acme"
+name = "org-protect-main"
+target = "branch"
+enforcement = "active"
+
+[custom_organization_role.ci-admin]
+org = "acme"
+name = "ci-admin"
+description = "Manage org Actions & webhooks"
+base_role = "none"
+permissions = ["manage_organization_webhooks", "manage_actions_settings"]
+
+[security_manager_team.sec-team]
+org = "acme"
+team_slug = "security"
+
+[codespaces_policy.acme]
+org = "acme"
+visibility = "selected_members"
+idle_timeout_minutes = 30
+
+[organization_actions_policy.acme]
+org = "acme"
+enabled = true
+allowed_actions = "selected"
+
+[organization_app_installation.renovate]
+org = "acme"
+app_slug = "renovate"
+client_id = "Iv1.mock123"
+repository_selection = "selected"
+repositories = ["svc-billing", "svc-payments"]

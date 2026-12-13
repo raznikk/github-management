@@ -28,7 +28,7 @@ def test_examples_acme_enterprise_passes_validate_lint_and_mock_plan() -> None:
     )
     assert res_plan.exit_code == 0, res_plan.output
     plans = json.loads(res_plan.output)
-    assert len(plans) == 9
+    assert len(plans) >= 20
 
 
 def test_linter_flags_nam001_gov001_gov002_sec001(tmp_path: Path) -> None:

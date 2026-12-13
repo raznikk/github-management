@@ -1,0 +1,11 @@
+[template.private_service_repo]
+org = "acme"
+visibility = "private"
+delete_branch_on_merge = true
+allow_squash_merge = true
+allow_merge_commit = false
+
+[template.main_branch_ruleset]
+name = "protect-main"
+target = "branch"
+enforcement = "active"

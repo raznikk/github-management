@@ -1,27 +1,31 @@
 [repository.svc-billing]
-org = "acme"
+extends = "private_service_repo"
 name = "svc-billing"
 description = "Billing microservice"
-visibility = "private"
-delete_branch_on_merge = true
 topics = ["billing", "tier-1"]
 
 [repository.svc-payments]
-org = "acme"
+extends = "private_service_repo"
 name = "svc-payments"
 description = "Payments microservice"
-visibility = "private"
-delete_branch_on_merge = true
 topics = ["payments", "pci", "tier-1"]
 
 [ruleset.protect-billing-main]
+extends = "main_branch_ruleset"
 repository = "acme/svc-billing"
-name = "protect-main"
-target = "branch"
-enforcement = "active"
 
 [ruleset.protect-payments-main]
+extends = "main_branch_ruleset"
 repository = "acme/svc-payments"
-name = "protect-main"
-target = "branch"
-enforcement = "active"
+
+[repository_environment.billing-prod]
+repository = "acme/svc-billing"
+name = "production"
+wait_timer = 15
+prevent_self_review = true
+
+[security_analysis.billing-ghas]
+repository = "acme/svc-billing"
+advanced_security = "enabled"
+secret_scanning = "enabled"
+secret_scanning_push_protection = "enabled"

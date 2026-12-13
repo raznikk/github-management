@@ -15,3 +15,40 @@ enterprise = "acme-corp"
 name = "HQ Office"
 allow_list_value = "198.51.100.0/24"
 is_active = true
+
+[copilot_enterprise_policy.acme-corp]
+enterprise = "acme-corp"
+seat_management_setting = "assign_selected"
+public_code_suggestions = "block"
+ide_chat = "enabled"
+cli = "enabled"
+
+[enterprise_actions_policy.acme-corp]
+enterprise = "acme-corp"
+enabled_organizations = "all"
+allowed_actions = "selected"
+
+[enterprise_runner_group.linux-prod]
+enterprise = "acme-corp"
+name = "linux-prod"
+visibility = "selected"
+allows_public_repositories = false
+
+[enterprise_custom_role.security-auditor]
+enterprise = "acme-corp"
+name = "security-auditor"
+base_role = "read"
+permissions = ["read_audit_logs"]
+
+[enterprise_app_installation.gh-iac-bot]
+enterprise = "acme-corp"
+org = "acme"
+app_slug = "gh-iac-bot"
+client_id = "Iv1.ent456"
+repository_selection = "all"
+
+# Okta-owned external group (read-only reference — never created or pruned by gh-iac)
+[emu_external_group.okta-platform]
+managed = false
+enterprise = "acme-corp"
+display_name = "idp-platform-eng"
