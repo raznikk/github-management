@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from gh_iac.core.client import GitHubClient
 from gh_iac.core.config import ResourceKind
+from gh_iac.providers.actions import (
+    EnterpriseActionsPolicyProvider,
+    EnterpriseRunnerGroupProvider,
+    OrganizationActionsPolicyProvider,
+    OrganizationRunnerGroupProvider,
+    RepositoryActionsPolicyProvider,
+    RepositoryVariableProvider,
+)
 from gh_iac.providers.base import ResourceProvider
 from gh_iac.providers.enterprise import (
     EMUExternalGroupProvider,
@@ -48,6 +56,8 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
     """Instantiate all registered resource providers bound to `client`."""
     return {
         "enterprise_policy": EnterprisePolicyProvider(client),
+        "enterprise_actions_policy": EnterpriseActionsPolicyProvider(client),
+        "enterprise_runner_group": EnterpriseRunnerGroupProvider(client),
         "enterprise_ip_allow_list": EnterpriseIPAllowListProvider(client),
         "enterprise_organization": EnterpriseOrganizationProvider(client),
         "enterprise_audit_stream": EnterpriseAuditStreamProvider(client),
@@ -57,6 +67,8 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "emu_external_group": EMUExternalGroupProvider(client),
         "emu_team_mapping": EMUTeamMappingProvider(client),
         "organization": OrganizationProvider(client),
+        "organization_actions_policy": OrganizationActionsPolicyProvider(client),
+        "organization_runner_group": OrganizationRunnerGroupProvider(client),
         "organization_member": OrganizationMemberProvider(client),
         "organization_ruleset": OrganizationRulesetProvider(client),
         "organization_secret": OrganizationSecretProvider(client),
@@ -69,9 +81,11 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "codespaces_policy": CodespacesPolicyProvider(client),
         "team": TeamProvider(client),
         "repository": RepositoryProvider(client),
+        "repository_actions_policy": RepositoryActionsPolicyProvider(client),
         "repository_deploy_key": RepositoryDeployKeyProvider(client),
         "repository_environment": RepositoryEnvironmentProvider(client),
         "repository_secret": RepositorySecretProvider(client),
+        "repository_variable": RepositoryVariableProvider(client),
         "repository_webhook": RepositoryWebhookProvider(client),
         "ruleset": RepositoryRulesetProvider(client),
     }

@@ -263,6 +263,41 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_deploy_key(method, f"{m.group(1)}/{m.group(2)}", int(m.group(3)))
 
+        # Actions Permissions (Enterprise / Org / Repo)
+        m = re.fullmatch(r"/enterprises/([^/]+)/actions/permissions", path)
+        if m:
+            return self._handle_actions_permissions(method, f"ent:{m.group(1)}", body)
+        m = re.fullmatch(r"/orgs/([^/]+)/actions/permissions", path)
+        if m:
+            return self._handle_actions_permissions(method, f"org:{m.group(1)}", body)
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/actions/permissions", path)
+        if m:
+            return self._handle_actions_permissions(method, f"repo:{m.group(1)}/{m.group(2)}", body)
+
+        # Runner Groups (Enterprise / Org)
+        m = re.fullmatch(r"/enterprises/([^/]+)/actions/runner-groups", path)
+        if m:
+            return self._handle_runner_groups(method, f"ent:{m.group(1)}", body)
+        m = re.fullmatch(r"/enterprises/([^/]+)/actions/runner-groups/(\d+)", path)
+        if m:
+            return self._handle_runner_group(method, f"ent:{m.group(1)}", int(m.group(2)), body)
+        m = re.fullmatch(r"/orgs/([^/]+)/actions/runner-groups", path)
+        if m:
+            return self._handle_runner_groups(method, f"org:{m.group(1)}", body)
+        m = re.fullmatch(r"/orgs/([^/]+)/actions/runner-groups/(\d+)", path)
+        if m:
+            return self._handle_runner_group(method, f"org:{m.group(1)}", int(m.group(2)), body)
+
+        # Repo Actions Variables: /repos/{owner}/{repo}/actions/variables[/{name}]
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/actions/variables", path)
+        if m:
+            return self._handle_repo_variables(method, f"{m.group(1)}/{m.group(2)}", body)
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/actions/variables/([^/]+)", path)
+        if m:
+            return self._handle_repo_variable(
+                method, f"{m.group(1)}/{m.group(2)}", m.group(3), body
+            )
+
         # Repo Contents API (used by GitHubStateBackend): /repos/{owner}/{repo}/contents/{path}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/contents/(.+)", path)
         if m:
@@ -1149,6 +1184,100 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                     return self._response(204)
                 return self._response(405, {"message": "Method Not Allowed"})
         return self._response(404, {"message": "Deploy key not found"})
+
+    def _handle_actions_permissions(
+        self, method: str, scope: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        db: dict[str, dict[str, Any]] = self.db.setdefault("actions_permissions", {})
+        if method == "GET":
+            return self._response(
+                200,
+                db.get(scope, {"enabled": True, "allowed_actions": "all"}),
+            )
+        if method == "PUT":
+            cur = db.setdefault(scope, {})
+            cur.update(body)
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_runner_groups(
+        self, method: str, scope: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        groups: list[dict[str, Any]] = self.db.setdefault("runner_groups", {}).setdefault(scope, [])
+        if method == "GET":
+            return self._response(200, {"total_count": len(groups), "runner_groups": groups})
+        if method == "POST":
+            gid = self._next_id()
+            grp = {
+                "id": gid,
+                "name": body.get("name", ""),
+                "visibility": body.get("visibility", "selected"),
+                "allows_public_repositories": bool(body.get("allows_public_repositories", False)),
+            }
+            groups.append(grp)
+            self._persist()
+            return self._response(201, grp)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_runner_group(
+        self, method: str, scope: str, group_id: int, body: dict[str, Any]
+    ) -> httpx.Response:
+        groups: list[dict[str, Any]] = self.db.setdefault("runner_groups", {}).get(scope, [])
+        for idx, grp in enumerate(groups):
+            if grp["id"] == group_id:
+                if method == "GET":
+                    return self._response(200, grp)
+                if method == "PATCH":
+                    grp.update(body)
+                    grp["id"] = group_id
+                    self._persist()
+                    return self._response(200, grp)
+                if method == "DELETE":
+                    groups.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Runner group not found"})
+
+    def _handle_repo_variables(
+        self, method: str, full_repo: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        bucket: dict[str, dict[str, Any]] = self.db.setdefault("repo_variables", {}).setdefault(
+            full_repo, {}
+        )
+        if method == "GET":
+            return self._response(
+                200, {"total_count": len(bucket), "variables": list(bucket.values())}
+            )
+        if method == "POST":
+            name = str(body.get("name", ""))
+            var = {"name": name, "value": str(body.get("value", ""))}
+            bucket[name] = var
+            self._persist()
+            return self._response(201, var)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_repo_variable(
+        self, method: str, full_repo: str, name: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        bucket: dict[str, dict[str, Any]] = self.db.setdefault("repo_variables", {}).setdefault(
+            full_repo, {}
+        )
+        if name not in bucket:
+            return self._response(404, {"message": "Variable not found"})
+        if method == "GET":
+            return self._response(200, bucket[name])
+        if method == "PATCH":
+            if "value" in body:
+                bucket[name]["value"] = str(body["value"])
+            self._persist()
+            return self._response(204)
+        if method == "DELETE":
+            del bucket[name]
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
 
     def _handle_repo_contents(
         self, method: str, full_repo: str, branch: str, file_path: str, body: dict[str, Any]

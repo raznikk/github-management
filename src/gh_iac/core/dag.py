@@ -158,6 +158,8 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "enterprise_organization",
             "enterprise_audit_stream",
             "enterprise_custom_role",
+            "enterprise_actions_policy",
+            "enterprise_runner_group",
             "copilot_enterprise_policy",
         }:
             ent = str(spec.attributes.get("enterprise", ""))
@@ -171,6 +173,8 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "team",
             "repository",
             "organization_member",
+            "organization_actions_policy",
+            "organization_runner_group",
             "organization_secret",
             "organization_variable",
             "organization_webhook",
@@ -186,6 +190,8 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
         elif spec.kind in {
             "ruleset",
             "repository_secret",
+            "repository_variable",
+            "repository_actions_policy",
             "repository_environment",
             "repository_webhook",
             "repository_deploy_key",
