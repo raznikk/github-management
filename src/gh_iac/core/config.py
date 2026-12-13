@@ -22,6 +22,7 @@ ResourceKind = Literal[
     "organization_secret",
     "organization_variable",
     "organization_webhook",
+    "custom_organization_role",
     "custom_repository_role",
     "security_analysis",
     "security_manager_team",
@@ -46,6 +47,7 @@ SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
     "organization_secret",
     "organization_variable",
     "organization_webhook",
+    "custom_organization_role",
     "custom_repository_role",
     "security_analysis",
     "security_manager_team",
@@ -163,6 +165,10 @@ class ResourceSpec(BaseModel):
 
     kind: ResourceKind
     key: str = Field(min_length=1, description="Logical resource key within its kind.")
+    managed: bool = Field(
+        default=True,
+        description="Set false for externally managed resources (e.g. Okta-synced teams/groups).",
+    )
     attributes: dict[str, Any] = Field(default_factory=dict)
     source_file: Path
 

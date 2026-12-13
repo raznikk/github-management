@@ -233,10 +233,11 @@ def load_workspace(root_dir: str | Path, *, env: str | None = None) -> LoadedWor
                 else:
                     by_id[spec.resource_id] = spec
 
-    # 3. Resolve `extends = "<template>"` (or list of templates) on each resource
+    # 3. Resolve `extends = "<template>"` (or list of templates) and `managed` flag on each resource
     resolved_resources: list[ResourceSpec] = []
     for spec in by_id.values():
         attrs = dict(spec.attributes)
+        managed = bool(attrs.pop("managed", spec.managed))
         extends = attrs.pop("extends", None)
         if extends is not None:
             tpl_names = [extends] if isinstance(extends, str) else list(extends)
@@ -249,7 +250,9 @@ def load_workspace(root_dir: str | Path, *, env: str | None = None) -> LoadedWor
                     )
                 merged_base = _deep_merge(merged_base, templates[tpl_name][0])
             attrs = _deep_merge(merged_base, attrs)
-        resolved_resources.append(spec.model_copy(update={"attributes": attrs}))
+        resolved_resources.append(
+            spec.model_copy(update={"managed": managed, "attributes": attrs})
+        )
 
     return LoadedWorkspace(
         root_dir=root,

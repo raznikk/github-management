@@ -147,6 +147,21 @@ def plan_resource(
     current: dict[str, Any] | None,
 ) -> ResourcePlan:
     """Build a `ResourcePlan` comparing a desired `ResourceSpec` against live remote state."""
+    if not spec.managed:
+        if current is None:
+            raise ValueError(
+                f"Externally managed resource '{spec.resource_id}' (managed = false) "
+                "was not found on GitHub."
+            )
+        return ResourcePlan(
+            resource_id=spec.resource_id,
+            kind=spec.kind,
+            action=PlanAction.NOOP,
+            changes=[],
+            desired=spec.attributes,
+            current=current,
+        )
+
     changes = compute_diff(spec.attributes, current)
     if current is None:
         action = PlanAction.CREATE

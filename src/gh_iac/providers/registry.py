@@ -15,6 +15,7 @@ from gh_iac.providers.enterprise import (
     EnterprisePolicyProvider,
 )
 from gh_iac.providers.governance import (
+    CustomOrganizationRoleProvider,
     CustomRepositoryRoleProvider,
     EnterpriseCustomRoleProvider,
     OrganizationSecretProvider,
@@ -54,6 +55,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "organization_secret": OrganizationSecretProvider(client),
         "organization_variable": OrganizationVariableProvider(client),
         "organization_webhook": OrganizationWebhookProvider(client),
+        "custom_organization_role": CustomOrganizationRoleProvider(client),
         "custom_repository_role": CustomRepositoryRoleProvider(client),
         "security_analysis": SecurityAnalysisProvider(client),
         "security_manager_team": SecurityManagerTeamProvider(client),

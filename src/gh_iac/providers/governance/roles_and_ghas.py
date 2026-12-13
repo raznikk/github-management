@@ -305,3 +305,88 @@ class EnterpriseCustomRoleProvider:
                 return None
             raise
         return self._from_rest(enterprise, data)
+
+
+class CustomOrganizationRoleProvider:
+    """Manages Custom Organization Roles (`/orgs/{org}/organization-roles`).
+
+    REST fallback: GitHub's GraphQL API does not expose custom organization role CRUD.
+    """
+
+    kind: ResourceKind = "custom_organization_role"
+
+    def __init__(self, client: GitHubClient) -> None:
+        self.client = client
+
+    def _from_rest(self, org: str, data: dict[str, Any]) -> RemoteResource:
+        rid = data["id"]
+        return RemoteResource(
+            remote_id=f"{org}#{rid}",
+            node_id=None,
+            attributes={
+                "org": org,
+                "name": data.get("name", ""),
+                "description": data.get("description", ""),
+                "base_role": data.get("base_role", "none"),
+                "permissions": list(data.get("permissions", [])),
+            },
+        )
+
+    async def read(self, spec: ResourceSpec) -> RemoteResource | None:
+        org = str(spec.attributes["org"])
+        name = str(spec.attributes.get("name", spec.key))
+        try:
+            payload = await self.client.rest_request("GET", f"/orgs/{org}/organization-roles")
+        except GitHubAPIError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        for role in payload.get("roles", []):
+            if role.get("name") == name:
+                return self._from_rest(org, role)
+        return None
+
+    async def create(self, spec: ResourceSpec) -> RemoteResource:
+        org = str(spec.attributes["org"])
+        payload = {
+            "name": spec.attributes.get("name", spec.key),
+            "description": spec.attributes.get("description", ""),
+            "base_role": spec.attributes.get("base_role", "none"),
+            "permissions": list(spec.attributes.get("permissions", [])),
+        }
+        data = await self.client.rest_request(
+            "POST", f"/orgs/{org}/organization-roles", json=payload
+        )
+        return self._from_rest(org, data)
+
+    async def update(self, spec: ResourceSpec, current: RemoteResource) -> RemoteResource:
+        org, rid = current.remote_id.split("#", 1)
+        payload = {
+            "name": spec.attributes.get("name", spec.key),
+            "description": spec.attributes.get("description", ""),
+            "base_role": spec.attributes.get("base_role", "none"),
+            "permissions": list(spec.attributes.get("permissions", [])),
+        }
+        data = await self.client.rest_request(
+            "PATCH", f"/orgs/{org}/organization-roles/{rid}", json=payload
+        )
+        return self._from_rest(org, data)
+
+    async def delete(self, spec: ResourceSpec, current: RemoteResource) -> None:
+        _ = spec
+        org, rid = current.remote_id.split("#", 1)
+        await self.client.rest_request("DELETE", f"/orgs/{org}/organization-roles/{rid}")
+
+    async def import_resource(self, identifier: str) -> RemoteResource | None:
+        if "#" not in identifier:
+            raise ValueError("Custom organization role identifier must be '<org>#<role_id>'.")
+        org, rid = identifier.split("#", 1)
+        try:
+            data = await self.client.rest_request(
+                "GET", f"/orgs/{org}/organization-roles/{rid}"
+            )
+        except GitHubAPIError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        return self._from_rest(org, data)

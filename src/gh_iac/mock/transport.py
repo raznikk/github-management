@@ -229,6 +229,14 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_enterprise_custom_role(method, m.group(1), int(m.group(2)), body)
 
+        # Custom Organization Roles: /orgs/{org}/organization-roles[/{id}]
+        m = re.fullmatch(r"/orgs/([^/]+)/organization-roles", path)
+        if m:
+            return self._handle_org_custom_roles(method, m.group(1), body)
+        m = re.fullmatch(r"/orgs/([^/]+)/organization-roles/(\d+)", path)
+        if m:
+            return self._handle_org_custom_role(method, m.group(1), int(m.group(2)), body)
+
         # Repo Contents API (used by GitHubStateBackend): /repos/{owner}/{repo}/contents/{path}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/contents/(.+)", path)
         if m:
@@ -951,6 +959,46 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                     return self._response(204)
                 return self._response(405, {"message": "Method Not Allowed"})
         return self._response(404, {"message": "Enterprise custom role not found"})
+
+    def _handle_org_custom_roles(
+        self, method: str, org: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        roles: list[dict[str, Any]] = self.db.setdefault("org_custom_roles", {}).setdefault(org, [])
+        if method == "GET":
+            return self._response(200, {"total_count": len(roles), "roles": roles})
+        if method == "POST":
+            rid = self._next_id()
+            role = {
+                "id": rid,
+                "name": body.get("name", ""),
+                "description": body.get("description", ""),
+                "base_role": body.get("base_role", "none"),
+                "permissions": list(body.get("permissions", [])),
+            }
+            roles.append(role)
+            self._persist()
+            return self._response(201, role)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_org_custom_role(
+        self, method: str, org: str, role_id: int, body: dict[str, Any]
+    ) -> httpx.Response:
+        roles: list[dict[str, Any]] = self.db.setdefault("org_custom_roles", {}).get(org, [])
+        for idx, role in enumerate(roles):
+            if role["id"] == role_id:
+                if method == "GET":
+                    return self._response(200, role)
+                if method == "PATCH":
+                    role.update(body)
+                    role["id"] = role_id
+                    self._persist()
+                    return self._response(200, role)
+                if method == "DELETE":
+                    roles.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Organization custom role not found"})
 
     def _handle_repo_contents(
         self, method: str, full_repo: str, branch: str, file_path: str, body: dict[str, Any]

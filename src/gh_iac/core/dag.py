@@ -174,6 +174,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "organization_variable",
             "organization_webhook",
             "organization_ruleset",
+            "custom_organization_role",
             "custom_repository_role",
             "security_manager_team",
         }:
