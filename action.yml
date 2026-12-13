@@ -1,0 +1,33 @@
+name: "gh-iac Action"
+description: "Run gh-iac validate, lint, plan, apply, or drift in GitHub Actions"
+inputs:
+  command:
+    description: "CLI subcommand (validate, lint, plan, apply, drift)"
+    required: false
+    default: "plan"
+  config:
+    description: "Path to the TOML workspace directory"
+    required: false
+    default: "."
+  env:
+    description: "Optional overlay environment name"
+    required: false
+    default: ""
+  extra-args:
+    description: "Additional CLI flags (e.g. --mock --json --strict)"
+    required: false
+    default: ""
+runs:
+  using: "composite"
+  steps:
+    - uses: astral-sh/setup-uv@v5
+      with:
+        python-version: "3.11"
+    - name: Run gh-iac
+      shell: bash
+      run: |
+        ENV_FLAG=""
+        if [ -n "${{ inputs.env }}" ]; then
+          ENV_FLAG="--env ${{ inputs.env }}"
+        fi
+        uv run gh-iac ${{ inputs.command }} --config "${{ inputs.config }}" ${ENV_FLAG} ${{ inputs.extra-args }}

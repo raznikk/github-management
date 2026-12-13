@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: uv sync --extra dev
+      - name: Lint (ruff)
+        run: uv run ruff check src tests
+      - name: Type check (mypy)
+        run: uv run mypy src tests
+      - name: Test (pytest)
+        run: uv run pytest -v
+      - name: Validate & lint example workspace
+        run: |
+          uv run gh-iac validate --config examples/acme-enterprise --env prod
+          uv run gh-iac lint --config examples/acme-enterprise --strict
+          uv run gh-iac plan --config examples/acme-enterprise --env prod --mock --json
