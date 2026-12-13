@@ -174,6 +174,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "team",
             "repository",
             "organization_member",
+            "organization_package",
             "organization_actions_policy",
             "organization_app_installation",
             "organization_runner_group",

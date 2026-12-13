@@ -51,6 +51,7 @@ from gh_iac.providers.organization import (
 from gh_iac.providers.platform import (
     CodespacesPolicyProvider,
     CopilotEnterprisePolicyProvider,
+    OrganizationPackageProvider,
 )
 from gh_iac.providers.repository import (
     RepositoryDeployKeyProvider,
@@ -81,6 +82,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "organization_app_installation": OrganizationAppInstallationProvider(client),
         "organization_runner_group": OrganizationRunnerGroupProvider(client),
         "organization_member": OrganizationMemberProvider(client),
+        "organization_package": OrganizationPackageProvider(client),
         "organization_ruleset": OrganizationRulesetProvider(client),
         "organization_secret": OrganizationSecretProvider(client),
         "dependabot_org_secret": DependabotOrgSecretProvider(client),

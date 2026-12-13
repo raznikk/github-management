@@ -57,6 +57,16 @@ _DEFAULT_SEED: dict[str, Any] = {
     "team_external_groups": {
         "acme/platform": {"group_id": "scim-grp-1", "group_name": "idp-platform-eng"}
     },
+    "org_packages": {
+        "acme": [
+            {
+                "id": "PKG_mock_1",
+                "name": "svc-billing",
+                "packageType": "CONTAINER",
+                "visibility": "private",
+            }
+        ]
+    },
     "organizations": {
         "acme": {
             "id": 1001,

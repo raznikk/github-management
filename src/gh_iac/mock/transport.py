@@ -194,6 +194,11 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                 method, f"{m.group(1)}/{m.group(2)}", m.group(3)
             )
 
+        # Org Packages: /orgs/{org}/packages/{package_type}/{package_name}
+        m = re.fullmatch(r"/orgs/([^/]+)/packages/([^/]+)/([^/]+)", path)
+        if m:
+            return self._handle_org_package(method, m.group(1), m.group(2), m.group(3))
+
         # Repository Deployment Environments: /repos/{owner}/{repo}/environments/{env_name}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/environments/([^/]+)", path)
         if m:
@@ -789,6 +794,24 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
             self._persist()
             return self._response(204)
         return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_org_package(
+        self, method: str, org: str, package_type: str, package_name: str
+    ) -> httpx.Response:
+        pkgs: list[dict[str, Any]] = self.db.setdefault("org_packages", {}).get(org, [])
+        for idx, pkg in enumerate(pkgs):
+            if (
+                pkg.get("name") == package_name
+                and str(pkg.get("packageType", "")).lower() == package_type.lower()
+            ):
+                if method == "GET":
+                    return self._response(200, pkg)
+                if method == "DELETE":
+                    pkgs.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Package not found"})
 
     def _handle_environment(
         self, method: str, full_repo: str, env_name: str, body: dict[str, Any]
@@ -1646,6 +1669,9 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                             .get(login, {})
                             .items()
                         ]
+                    },
+                    "packages": {
+                        "nodes": list(self.db.get("org_packages", {}).get(login, []))
                     },
                 }
                 if "team(" in query:
