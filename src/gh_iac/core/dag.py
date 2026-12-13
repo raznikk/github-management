@@ -1,0 +1,148 @@
+"""Directed Acyclic Graph (DAG) dependency resolver with cycle detection."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+from gh_iac.core.config import ResourceSpec
+
+
+class CyclicDependencyError(Exception):
+    """Raised when a circular dependency is detected in the resource graph."""
+
+    def __init__(self, cycle: list[str]) -> None:
+        self.cycle = cycle
+        super().__init__(f"Cyclic dependency detected: {' -> '.join(cycle)}")
+
+
+class UnknownDependencyError(Exception):
+    """Raised when a resource declares a `depends_on` target that does not exist."""
+
+    def __init__(self, resource_id: str, missing_dep: str) -> None:
+        self.resource_id = resource_id
+        self.missing_dep = missing_dep
+        super().__init__(
+            f"Resource '{resource_id}' depends on unknown resource '{missing_dep}'."
+        )
+
+
+class DependencyGraph:
+    """Topological DAG supporting parallel batch resolution and cycle traces."""
+
+    def __init__(self) -> None:
+        self._deps: dict[str, set[str]] = {}
+
+    def add_node(self, node_id: str, *, depends_on: list[str] | set[str] | None = None) -> None:
+        """Register `node_id` and its upstream dependencies."""
+        deps = self._deps.setdefault(node_id, set())
+        if depends_on:
+            for dep in depends_on:
+                if dep == node_id:
+                    raise CyclicDependencyError([node_id, node_id])
+                deps.add(dep)
+                self._deps.setdefault(dep, set())
+
+    def _find_cycle(self, remaining: set[str]) -> list[str]:
+        """DFS on remaining nodes to produce a human-readable cycle trace."""
+        visited: set[str] = set()
+        stack: list[str] = []
+        in_stack: set[str] = set()
+
+        def dfs(node: str) -> list[str] | None:
+            visited.add(node)
+            stack.append(node)
+            in_stack.add(node)
+            for dep in sorted(self._deps.get(node, set())):
+                if dep not in remaining:
+                    continue
+                if dep in in_stack:
+                    idx = stack.index(dep)
+                    return stack[idx:] + [dep]
+                if dep not in visited:
+                    found = dfs(dep)
+                    if found:
+                        return found
+            stack.pop()
+            in_stack.remove(node)
+            return None
+
+        for node in sorted(remaining):
+            if node not in visited:
+                found = dfs(node)
+                if found:
+                    return found
+        return sorted(remaining)
+
+    def topological_batches(self) -> list[list[str]]:
+        """Return nodes grouped into parallelizable topological batches (Kahn's algorithm)."""
+        in_degree: dict[str, int] = {node: len(deps) for node, deps in self._deps.items()}
+        dependents: dict[str, set[str]] = defaultdict(set)
+        for node, deps in self._deps.items():
+            for dep in deps:
+                dependents[dep].add(node)
+
+        batches: list[list[str]] = []
+        processed: set[str] = set()
+
+        while len(processed) < len(self._deps):
+            ready = sorted(
+                node for node, deg in in_degree.items() if deg == 0 and node not in processed
+            )
+            if not ready:
+                remaining = set(self._deps.keys()) - processed
+                raise CyclicDependencyError(self._find_cycle(remaining))
+
+            batches.append(ready)
+            for node in ready:
+                processed.add(node)
+                for child in dependents[node]:
+                    in_degree[child] -= 1
+
+        return batches
+
+
+def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
+    """Build a `DependencyGraph` from explicit `depends_on` and GitHub hierarchy rules.
+
+    Hierarchy: `organization` -> `team` / `repository` -> `ruleset`.
+    """
+    graph = DependencyGraph()
+    org_by_name: dict[str, str] = {}
+    repo_by_full_name: dict[str, str] = {}
+
+    for spec in resources:
+        if spec.kind == "organization":
+            name = str(spec.attributes.get("name") or spec.attributes.get("login") or spec.key)
+            org_by_name[name] = spec.resource_id
+        elif spec.kind == "repository":
+            org = str(spec.attributes.get("org", ""))
+            name = str(spec.attributes.get("name", spec.key))
+            if org:
+                repo_by_full_name[f"{org}/{name}"] = spec.resource_id
+
+    known_ids = {spec.resource_id for spec in resources}
+    for spec in resources:
+        deps: set[str] = set()
+
+        # Explicit depends_on list
+        explicit = spec.attributes.get("depends_on")
+        if isinstance(explicit, list):
+            for dep in explicit:
+                dep_id = str(dep)
+                if dep_id not in known_ids:
+                    raise UnknownDependencyError(spec.resource_id, dep_id)
+                deps.add(dep_id)
+
+        # Implicit GitHub hierarchy dependencies
+        if spec.kind in {"team", "repository"}:
+            org = str(spec.attributes.get("org", ""))
+            if org in org_by_name:
+                deps.add(org_by_name[org])
+        elif spec.kind == "ruleset":
+            repo_ref = str(spec.attributes.get("repository", ""))
+            if repo_ref in repo_by_full_name:
+                deps.add(repo_by_full_name[repo_ref])
+
+        graph.add_node(spec.resource_id, depends_on=deps)
+
+    return graph
