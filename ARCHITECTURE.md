@@ -1,80 +1,60 @@
----
-layout: default
-title: Architecture Deep Dive
----
+# `gh-iac` Architecture Overview
 
-# GitHub IaC Management Engine Architecture & Design Plan
+## 1. Design Principles
 
-## 1. Executive Summary & Goals
-An open, declarative Infrastructure-as-Code (IaC) management system engineered specifically for GitHub environments:
-- **Environments in Scope:** GitHub Enterprise Cloud (GHEC), GitHub Enterprise Server (GHES), and GHEC Enterprise Managed Users (EMU).
-- **Construct Scope:** Comprehensive coverage across all GitHub constructs.
-- **Priority Phasing:**
-  1. Enterprise-level constructs (Enterprise policies, licenses, EMU SAML/SCIM settings, external identity mapping, enterprise audit log streaming).
-  2. Governance & Security constructs (Custom repository roles, GHAS settings, secret scanning, code scanning default setups, compliance).
-  3. Organization & Team constructs (Orgs, Teams, IdP sync, org rulesets, secrets, variables, webhooks).
-  4. Repository & Branch constructs (Repos, rulesets, branch protections, environments, deploy keys, actions permissions).
-- **Core Design Tenet:** **GraphQL-first, REST-fallback**. All operations default to GitHub GraphQL mutations/queries for performance, transactional granularity, and precision; REST endpoints are dynamically dispatched when GitHub has not exposed GraphQL APIs (e.g. SCIM APIs, some EMU APIs, raw file contents, or legacy GHES features).
+1. **TOML-Only Declarative Manifests ([ADR-0001](docs/adr/0001-core-architecture-and-mvp.md)):** Parsed with Python 3.11+ stdlib `tomllib` and validated with Pydantic v2. Supports multi-file directory trees, `--env` overlays (`overlays/<env>/*.toml`), reusable `[template.<name>]` inheritance (`extends`), and `managed = false` for Okta/IdP-owned resources.
+2. **GraphQL-First, REST-Fallback ([ADR-0001](docs/adr/0001-core-architecture-and-mvp.md)):** All operations default to GitHub GraphQL queries and mutations; REST/SCIM 2.0 endpoints are used only when GitHub's GraphQL API lacks the operation (documented inline).
+3. **Protocols Over ABC ([ADR-0002](docs/adr/0002-protocols-over-abc.md)):** All pluggable contracts (`AuthProvider`, `StateBackend`, `ResourceProvider`, `ObjectStoreAdapter`) are `@runtime_checkable` `typing.Protocol` classes.
+4. **Async-First Core:** `asyncio` + `httpx.AsyncClient` + `asyncio.Semaphore(concurrency)`, offloading blocking/sync integrations (`pynacl`, `boto3`, disk I/O) via `asyncio.to_thread(...)`.
+5. **Security & Non-Destructive Defaults:** Secrets never leak into logs, errors, or state (`SecretString`, `mask_secrets`, `sanitize_attributes`). Unmanaged resources report `DRIFT` unless `--prune` is explicitly passed.
 
----
-
-## 2. System Architecture
+## 2. System Flow
 
 ```mermaid
 flowchart TD
-    CLI[CLI / Orchestrator: gh-iac] --> Parser[Manifest Loader & Validator: Pydantic]
-    Parser --> DAG[Dependency Graph & Plan Engine]
-    DAG --> StateMgr[State Backend: Local / S3 / Remote]
-    DAG --> Dispatcher[API Client Dispatcher]
-    Dispatcher --> DualClient{Endpoint Selector}
-    DualClient -->|GraphQL First| GQL[GraphQL Client / Engine]
-    DualClient -->|Fallback / SCIM / REST| REST[REST & SCIM Client]
-    GQL --> Target[(GitHub API: GHEC / GHES / EMU)]
-    REST --> Target
+    CLI[Typer CLI: gh-iac] --> Loader[TOML Loader + Templates + Overlays]
+    Loader --> Linter[Pre-flight Linter: NAM001/GOV/SEC]
+    Loader --> DAG[Dependency Graph + Async Executor]
+    DAG --> State[StateBackend Protocol: Local / GitHub / S3 / GCS / Azure]
+    DAG --> Registry[Provider Registry: 42 ResourceProviders]
+    Registry --> Client[Hybrid Async GitHubClient]
+    Client -->|GraphQL First| GQL[GitHub GraphQL API]
+    Client -->|REST / SCIM Fallback| REST[GitHub REST & SCIM 2.0 API]
+    Client -->|--mock| Mock[Stateful MockGitHubTransport]
 ```
 
-### 2.1 Core Modules
+## 3. Package Layout
 
-1. **`core/client` (Hybrid GitHub Client):**
-   - Resolves target endpoint: `api.github.com` (GHEC) vs custom host (GHES e.g. `https://github.internal.domain/api/v3` and `/api/graphql`).
-   - Authentication adapters: GitHub Apps (Installation Token rotation), Personal Access Tokens (Fine-grained & Classic), and EMU SCIM bearer tokens.
-   - Intelligent Query Engine: Executes GraphQL queries/mutations with retry/rate-limit awareness (e.g. secondary rate limits, cost calculation); falls back cleanly to REST when GraphQL schema lacks mutations/queries.
-
-2. **`core/manifests` (Declarative Schemas):**
-   - Kubernetes-style declarative manifests with `apiVersion: github.iac/v1alpha1`, `kind: <Construct>`, `metadata`, and `spec`.
-   - Built with Pydantic v2 for strict typing, schema generation, and linting.
-
-3. **`core/engine` (Plan, Diff, & Apply):**
-   - **`reconciler`:** Read remote state (via GraphQL query or REST), compute structural diff with desired state.
-   - **`planner`:** Computes an execution plan (Create, Update, Delete, No-Op).
-   - **`state`:** Pluggable state manager storing resource references (Node IDs, URLs, synchronization hashes).
-   - **`dag`:** Topological sorting to handle resource dependencies (e.g., Enterprise -> Org -> Team -> Repo -> Ruleset).
-
-4. **Resource Providers Hierarchy:**
-   - `providers/enterprise/`: Enterprise policies, EMU external groups/identities, audit stream configs.
-   - `providers/governance/`: Custom org/repo roles, GHAS, security managers.
-   - `providers/organization/`: Orgs, teams, members, org secrets/variables.
-   - `providers/repository/`: Repos, branch rulesets, environments.
-
----
-
-## 3. Implementation Phasing
-
-### Phase 1: Foundation & Client Abstraction
-- Python package setup (`pyproject.toml`) with modern tools: `httpx`, `pydantic>=2.0`, `rich`, `typer` / `click`, `pyyaml`.
-- Hybrid Client with GraphQL executor and REST fallback with rate-limit handling & GHES custom URL support.
-- State store interface & local state implementation.
-
-### Phase 2: Enterprise & EMU Constructs
-- Enterprise manifest schema (`EnterpriseAccount`, `EnterprisePolicy`, `EMUExternalGroupMapping`).
-- Enterprise provider implementing read/plan/apply.
-
-### Phase 3: Governance & Security Constructs
-- Custom repository roles (`CustomRepositoryRole`), GHAS policies (`EnterpriseSecuritySetting`), secret scanning configuration.
-
-### Phase 4: Organization, Team, and Repository Constructs
-- `Organization`, `Team`, `Repository`, and `RepositoryRuleset` providers.
-
-### Phase 5: CLI (`gh-iac`) & Verification
-- Commands: `gh-iac validate`, `gh-iac plan`, `gh-iac apply`, `gh-iac diff`.
-- Comprehensive unit and integration test suite with mock GraphQL/REST fixtures.
+```
+src/gh_iac/
+├── cli/
+│   ├── main.py          # validate, lint, plan, apply, drift, import
+│   └── formatters.py    # Rich diffs, JSON, PR Markdown, TOML import
+├── core/
+│   ├── auth.py          # AuthProvider Protocol (PAT, GitHub App RS256 JWT)
+│   ├── client.py        # Hybrid async GraphQL/REST client + rate-limit backoff
+│   ├── config.py        # Pydantic v2 project & ResourceSpec schemas (42 kinds)
+│   ├── dag.py           # DependencyGraph, cycle traces, hierarchy inference
+│   ├── diff.py          # Structural diffing, sensitive masking, managed=false
+│   ├── engine.py        # Async Semaphore DAG executor
+│   ├── linter.py        # Pre-flight governance & naming checks
+│   ├── loader.py        # Multi-file tomllib loader, overlays, templates
+│   ├── secrets.py       # SecretString, mask_secrets, pynacl SealedBox
+│   ├── state.py         # StateBackend Protocol & LocalStateBackend
+│   ├── state_github.py  # GitHubStateBackend (Contents API + SHA locking)
+│   └── state_cloud.py   # S3 / GCS / Azure Blob + AES-256-GCM encryption
+├── mock/
+│   ├── fixtures.py      # Realistic seeded GitHub GraphQL/REST/SCIM data
+│   └── transport.py     # Stateful in-memory httpx.AsyncBaseTransport
+└── providers/
+    ├── base.py          # ResourceProvider Protocol & RemoteResource
+    ├── registry.py      # Central 42-provider registry
+    ├── actions/         # Enterprise/Org/Repo Actions policies, runners, repo vars
+    ├── apps/            # Enterprise & Org GitHub App installations
+    ├── dependabot/      # Dependabot secrets (libsodium) & repo settings
+    ├── enterprise/      # Enterprise policies, IP allow list, orgs, audit, EMU/SCIM
+    ├── governance/      # Actions secrets, custom org/repo/enterprise roles, GHAS, security managers
+    ├── organization/    # Orgs, members, org rulesets, webhooks, variables, teams
+    ├── platform/        # Copilot Enterprise, Codespaces, GitHub Packages (GHCR)
+    └── repository/      # Repos, rulesets, environments, webhooks, deploy keys, collaborators, autolinks, pages
+```
