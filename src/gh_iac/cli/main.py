@@ -11,7 +11,7 @@ import typer
 from rich.console import Console
 
 from gh_iac.cli.formatters import format_imported_toml, format_plan_json, render_plan_human
-from gh_iac.core.client import GitHubClient
+from gh_iac.core.client import GitHubAPIError, GitHubClient
 from gh_iac.core.config import SUPPORTED_KINDS, LoadedWorkspace, ResourceKind, ResourceSpec
 from gh_iac.core.dag import CyclicDependencyError, UnknownDependencyError, infer_dependencies
 from gh_iac.core.diff import PlanAction, ResourcePlan, plan_resource, plan_unmanaged
@@ -20,6 +20,7 @@ from gh_iac.core.linter import LintSeverity, lint_workspace
 from gh_iac.core.loader import ConfigLoadError, load_workspace
 from gh_iac.core.state import (
     ResourceState,
+    StateBackendError,
     StateFile,
     build_state_backend,
     compute_config_hash,
@@ -152,9 +153,13 @@ def plan(
 ) -> None:
     """Compute and display the execution plan without mutating GitHub."""
     ws = _load_or_exit(config, env)
-    plans, _, _ = asyncio.run(
-        _compute_plans(ws, mock=mock, concurrency=concurrency, prune=prune)
-    )
+    try:
+        plans, _, _ = asyncio.run(
+            _compute_plans(ws, mock=mock, concurrency=concurrency, prune=prune)
+        )
+    except (CyclicDependencyError, UnknownDependencyError, GitHubAPIError, StateBackendError) as exc:
+        err_console.print(f"[red]Plan failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
     if json_output:
         typer.echo(format_plan_json(plans))
     else:

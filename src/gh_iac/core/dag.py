@@ -153,7 +153,12 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
                 deps.add(dep_id)
 
         # Implicit GitHub hierarchy dependencies
-        if spec.kind in {"enterprise_ip_allow_list", "enterprise_organization", "enterprise_audit_stream"}:
+        if spec.kind in {
+            "enterprise_ip_allow_list",
+            "enterprise_organization",
+            "enterprise_audit_stream",
+            "enterprise_custom_role",
+        }:
             ent = str(spec.attributes.get("enterprise", ""))
             if ent in enterprise_policy_by_slug:
                 deps.add(enterprise_policy_by_slug[ent])
@@ -170,6 +175,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "organization_webhook",
             "organization_ruleset",
             "custom_repository_role",
+            "security_manager_team",
         }:
             org = str(spec.attributes.get("org", ""))
             if org in org_by_name:

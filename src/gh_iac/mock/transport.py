@@ -212,6 +212,23 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_org_variable(method, m.group(1), m.group(2), body)
 
+        # Org Security Manager Teams: /orgs/{org}/security-managers[/teams/{slug}]
+        m = re.fullmatch(r"/orgs/([^/]+)/security-managers", path)
+        if m and method == "GET":
+            teams = self.db.setdefault("security_managers", {}).get(m.group(1), [])
+            return self._response(200, teams)
+        m = re.fullmatch(r"/orgs/([^/]+)/security-managers/teams/([^/]+)", path)
+        if m:
+            return self._handle_security_manager(method, m.group(1), m.group(2))
+
+        # Enterprise Custom Roles: /enterprises/{slug}/custom-roles[/{id}]
+        m = re.fullmatch(r"/enterprises/([^/]+)/custom-roles", path)
+        if m:
+            return self._handle_enterprise_custom_roles(method, m.group(1), body)
+        m = re.fullmatch(r"/enterprises/([^/]+)/custom-roles/(\d+)", path)
+        if m:
+            return self._handle_enterprise_custom_role(method, m.group(1), int(m.group(2)), body)
+
         # Repo Contents API (used by GitHubStateBackend): /repos/{owner}/{repo}/contents/{path}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/contents/(.+)", path)
         if m:
@@ -875,6 +892,65 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
             self._persist()
             return self._response(204)
         return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_security_manager(self, method: str, org: str, team_slug: str) -> httpx.Response:
+        items: list[dict[str, Any]] = self.db.setdefault("security_managers", {}).setdefault(
+            org, []
+        )
+        if method == "PUT":
+            if not any(t.get("slug") == team_slug for t in items):
+                items.append({"slug": team_slug, "name": team_slug})
+                self._persist()
+            return self._response(204)
+        if method == "DELETE":
+            self.db["security_managers"][org] = [t for t in items if t.get("slug") != team_slug]
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_enterprise_custom_roles(
+        self, method: str, slug: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        roles: list[dict[str, Any]] = self.db.setdefault("enterprise_custom_roles", {}).setdefault(
+            slug, []
+        )
+        if method == "GET":
+            return self._response(200, {"total_count": len(roles), "custom_roles": roles})
+        if method == "POST":
+            rid = self._next_id()
+            role = {
+                "id": rid,
+                "name": body.get("name", ""),
+                "description": body.get("description", ""),
+                "base_role": body.get("base_role", "read"),
+                "permissions": list(body.get("permissions", [])),
+            }
+            roles.append(role)
+            self._persist()
+            return self._response(201, role)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_enterprise_custom_role(
+        self, method: str, slug: str, role_id: int, body: dict[str, Any]
+    ) -> httpx.Response:
+        roles: list[dict[str, Any]] = self.db.setdefault("enterprise_custom_roles", {}).get(
+            slug, []
+        )
+        for idx, role in enumerate(roles):
+            if role["id"] == role_id:
+                if method == "GET":
+                    return self._response(200, role)
+                if method == "PATCH":
+                    role.update(body)
+                    role["id"] = role_id
+                    self._persist()
+                    return self._response(200, role)
+                if method == "DELETE":
+                    roles.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Enterprise custom role not found"})
 
     def _handle_repo_contents(
         self, method: str, full_repo: str, branch: str, file_path: str, body: dict[str, Any]

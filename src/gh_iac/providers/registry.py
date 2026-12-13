@@ -16,9 +16,11 @@ from gh_iac.providers.enterprise import (
 )
 from gh_iac.providers.governance import (
     CustomRepositoryRoleProvider,
+    EnterpriseCustomRoleProvider,
     OrganizationSecretProvider,
     RepositorySecretProvider,
     SecurityAnalysisProvider,
+    SecurityManagerTeamProvider,
 )
 from gh_iac.providers.organization import (
     OrganizationMemberProvider,
@@ -42,6 +44,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "enterprise_ip_allow_list": EnterpriseIPAllowListProvider(client),
         "enterprise_organization": EnterpriseOrganizationProvider(client),
         "enterprise_audit_stream": EnterpriseAuditStreamProvider(client),
+        "enterprise_custom_role": EnterpriseCustomRoleProvider(client),
         "emu_scim_user": EMUSCIMUserProvider(client),
         "emu_external_group": EMUExternalGroupProvider(client),
         "emu_team_mapping": EMUTeamMappingProvider(client),
@@ -53,6 +56,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "organization_webhook": OrganizationWebhookProvider(client),
         "custom_repository_role": CustomRepositoryRoleProvider(client),
         "security_analysis": SecurityAnalysisProvider(client),
+        "security_manager_team": SecurityManagerTeamProvider(client),
         "team": TeamProvider(client),
         "repository": RepositoryProvider(client),
         "repository_environment": RepositoryEnvironmentProvider(client),

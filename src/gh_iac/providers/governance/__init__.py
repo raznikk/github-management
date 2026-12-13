@@ -1,8 +1,10 @@
-"""Governance, Secrets, Custom Roles, and GHAS Security providers."""
+"""Governance, Secrets, Custom Roles, Security Managers, and GHAS providers."""
 
 from gh_iac.providers.governance.roles_and_ghas import (
     CustomRepositoryRoleProvider,
+    EnterpriseCustomRoleProvider,
     SecurityAnalysisProvider,
+    SecurityManagerTeamProvider,
 )
 from gh_iac.providers.governance.secrets import (
     OrganizationSecretProvider,
@@ -11,7 +13,9 @@ from gh_iac.providers.governance.secrets import (
 
 __all__ = [
     "CustomRepositoryRoleProvider",
+    "EnterpriseCustomRoleProvider",
     "OrganizationSecretProvider",
     "RepositorySecretProvider",
     "SecurityAnalysisProvider",
+    "SecurityManagerTeamProvider",
 ]
