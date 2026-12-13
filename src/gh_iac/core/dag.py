@@ -161,7 +161,13 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             login = str(spec.attributes.get("login") or spec.attributes.get("name") or spec.key)
             if login in enterprise_org_by_login:
                 deps.add(enterprise_org_by_login[login])
-        elif spec.kind in {"team", "repository", "organization_secret", "custom_repository_role"}:
+        elif spec.kind in {
+            "team",
+            "repository",
+            "organization_secret",
+            "organization_ruleset",
+            "custom_repository_role",
+        }:
             org = str(spec.attributes.get("org", ""))
             if org in org_by_name:
                 deps.add(org_by_name[org])

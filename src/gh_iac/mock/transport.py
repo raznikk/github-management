@@ -183,6 +183,14 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_custom_role(method, m.group(1), int(m.group(2)), body)
 
+        # Org Rulesets: /orgs/{org}/rulesets[/{id}]
+        m = re.fullmatch(r"/orgs/([^/]+)/rulesets", path)
+        if m:
+            return self._handle_org_rulesets_collection(method, m.group(1), body)
+        m = re.fullmatch(r"/orgs/([^/]+)/rulesets/(\d+)", path)
+        if m:
+            return self._handle_org_ruleset(method, m.group(1), int(m.group(2)), body)
+
         # Repo Contents API (used by GitHubStateBackend): /repos/{owner}/{repo}/contents/{path}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/contents/(.+)", path)
         if m:
@@ -687,6 +695,49 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                 return self._response(405, {"message": "Method Not Allowed"})
         return self._response(404, {"message": "Custom role not found"})
 
+    def _handle_org_rulesets_collection(
+        self, method: str, org: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        db: dict[str, list[dict[str, Any]]] = self.db.setdefault("org_rulesets", {})
+        items = db.setdefault(org, [])
+        if method == "GET":
+            return self._response(200, items)
+        if method == "POST":
+            rs_id = self._next_id()
+            rs = {
+                "id": rs_id,
+                "name": body.get("name", ""),
+                "target": body.get("target", "branch"),
+                "enforcement": body.get("enforcement", "active"),
+                "conditions": body.get("conditions", {}),
+                "rules": body.get("rules", []),
+                "bypass_actors": body.get("bypass_actors", []),
+            }
+            items.append(rs)
+            self._persist()
+            return self._response(201, rs)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_org_ruleset(
+        self, method: str, org: str, ruleset_id: int, body: dict[str, Any]
+    ) -> httpx.Response:
+        items = self.db.setdefault("org_rulesets", {}).get(org, [])
+        for idx, rs in enumerate(items):
+            if rs["id"] == ruleset_id:
+                if method == "GET":
+                    return self._response(200, rs)
+                if method == "PUT":
+                    rs.update(body)
+                    rs["id"] = ruleset_id
+                    self._persist()
+                    return self._response(200, rs)
+                if method == "DELETE":
+                    items.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Org ruleset not found"})
+
     def _handle_repo_contents(
         self, method: str, full_repo: str, branch: str, file_path: str, body: dict[str, Any]
     ) -> httpx.Response:
@@ -926,6 +977,20 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                     "description": org.get("description"),
                     "email": org.get("email"),
                     "requiresTwoFactorAuthentication": org.get("two_factor_requirement_enabled"),
+                    "rulesets": {
+                        "nodes": [
+                            {
+                                "databaseId": rs["id"],
+                                "name": rs["name"],
+                                "target": str(rs.get("target", "branch")).upper(),
+                                "enforcement": str(rs.get("enforcement", "active")).upper(),
+                                "conditions": rs.get("conditions", {}),
+                                "rules": rs.get("rules", []),
+                                "bypassActors": rs.get("bypass_actors", []),
+                            }
+                            for rs in self.db.get("org_rulesets", {}).get(login, [])
+                        ]
+                    },
                 }
                 if "team(" in query:
                     slug = str(variables.get("slug", ""))
