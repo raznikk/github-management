@@ -31,10 +31,16 @@ from gh_iac.providers.organization import (
     OrganizationWebhookProvider,
     TeamProvider,
 )
+from gh_iac.providers.platform import (
+    CodespacesPolicyProvider,
+    CopilotEnterprisePolicyProvider,
+)
 from gh_iac.providers.repository import (
+    RepositoryDeployKeyProvider,
     RepositoryEnvironmentProvider,
     RepositoryProvider,
     RepositoryRulesetProvider,
+    RepositoryWebhookProvider,
 )
 
 
@@ -46,6 +52,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "enterprise_organization": EnterpriseOrganizationProvider(client),
         "enterprise_audit_stream": EnterpriseAuditStreamProvider(client),
         "enterprise_custom_role": EnterpriseCustomRoleProvider(client),
+        "copilot_enterprise_policy": CopilotEnterprisePolicyProvider(client),
         "emu_scim_user": EMUSCIMUserProvider(client),
         "emu_external_group": EMUExternalGroupProvider(client),
         "emu_team_mapping": EMUTeamMappingProvider(client),
@@ -59,9 +66,12 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "custom_repository_role": CustomRepositoryRoleProvider(client),
         "security_analysis": SecurityAnalysisProvider(client),
         "security_manager_team": SecurityManagerTeamProvider(client),
+        "codespaces_policy": CodespacesPolicyProvider(client),
         "team": TeamProvider(client),
         "repository": RepositoryProvider(client),
+        "repository_deploy_key": RepositoryDeployKeyProvider(client),
         "repository_environment": RepositoryEnvironmentProvider(client),
         "repository_secret": RepositorySecretProvider(client),
+        "repository_webhook": RepositoryWebhookProvider(client),
         "ruleset": RepositoryRulesetProvider(client),
     }

@@ -13,6 +13,7 @@ ResourceKind = Literal[
     "enterprise_organization",
     "enterprise_audit_stream",
     "enterprise_custom_role",
+    "copilot_enterprise_policy",
     "emu_scim_user",
     "emu_external_group",
     "emu_team_mapping",
@@ -26,10 +27,13 @@ ResourceKind = Literal[
     "custom_repository_role",
     "security_analysis",
     "security_manager_team",
+    "codespaces_policy",
     "team",
     "repository",
+    "repository_deploy_key",
     "repository_environment",
     "repository_secret",
+    "repository_webhook",
     "ruleset",
 ]
 SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
@@ -38,6 +42,7 @@ SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
     "enterprise_organization",
     "enterprise_audit_stream",
     "enterprise_custom_role",
+    "copilot_enterprise_policy",
     "emu_scim_user",
     "emu_external_group",
     "emu_team_mapping",
@@ -51,10 +56,13 @@ SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
     "custom_repository_role",
     "security_analysis",
     "security_manager_team",
+    "codespaces_policy",
     "team",
     "repository",
+    "repository_deploy_key",
     "repository_environment",
     "repository_secret",
+    "repository_webhook",
     "ruleset",
 )
 

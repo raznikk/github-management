@@ -237,6 +237,32 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_org_custom_role(method, m.group(1), int(m.group(2)), body)
 
+        # Copilot Enterprise Policy: /enterprises/{slug}/copilot/billing
+        m = re.fullmatch(r"/enterprises/([^/]+)/copilot/billing", path)
+        if m:
+            return self._handle_copilot_policy(method, m.group(1), body)
+
+        # Org Codespaces Policy: /orgs/{org}/codespaces/access
+        m = re.fullmatch(r"/orgs/([^/]+)/codespaces/access", path)
+        if m:
+            return self._handle_codespaces_policy(method, m.group(1), body)
+
+        # Repo Webhooks: /repos/{owner}/{repo}/hooks[/{id}]
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/hooks", path)
+        if m:
+            return self._handle_repo_hooks(method, f"{m.group(1)}/{m.group(2)}", body)
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/hooks/(\d+)", path)
+        if m:
+            return self._handle_repo_hook(method, f"{m.group(1)}/{m.group(2)}", int(m.group(3)), body)
+
+        # Repo Deploy Keys: /repos/{owner}/{repo}/keys[/{id}]
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/keys", path)
+        if m:
+            return self._handle_deploy_keys(method, f"{m.group(1)}/{m.group(2)}", body)
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/keys/(\d+)", path)
+        if m:
+            return self._handle_deploy_key(method, f"{m.group(1)}/{m.group(2)}", int(m.group(3)))
+
         # Repo Contents API (used by GitHubStateBackend): /repos/{owner}/{repo}/contents/{path}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/contents/(.+)", path)
         if m:
@@ -999,6 +1025,130 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                     return self._response(204)
                 return self._response(405, {"message": "Method Not Allowed"})
         return self._response(404, {"message": "Organization custom role not found"})
+
+    def _handle_copilot_policy(
+        self, method: str, slug: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        policies: dict[str, dict[str, Any]] = self.db.setdefault("copilot_policies", {})
+        if method == "GET":
+            policy = policies.get(
+                slug,
+                {
+                    "seat_management_setting": "assign_selected",
+                    "public_code_suggestions": "block",
+                    "ide_chat": "enabled",
+                    "cli": "enabled",
+                },
+            )
+            return self._response(200, policy)
+        if method in {"PUT", "PATCH"}:
+            current = policies.setdefault(slug, {})
+            current.update(body)
+            self._persist()
+            return self._response(200, current)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_codespaces_policy(
+        self, method: str, org: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        policies: dict[str, dict[str, Any]] = self.db.setdefault("codespaces_policies", {})
+        if method == "GET":
+            policy = policies.get(
+                org,
+                {
+                    "visibility": "selected_members",
+                    "idle_timeout_minutes": 30,
+                    "retention_period_minutes": 43200,
+                },
+            )
+            return self._response(200, policy)
+        if method in {"PUT", "PATCH"}:
+            current = policies.setdefault(org, {})
+            current.update(body)
+            self._persist()
+            return self._response(200, current)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_repo_hooks(
+        self, method: str, full_repo: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        hooks: list[dict[str, Any]] = self.db.setdefault("repo_hooks", {}).setdefault(full_repo, [])
+        if method == "GET":
+            return self._response(200, hooks)
+        if method == "POST":
+            hid = self._next_id()
+            cfg = dict(body.get("config") or {})
+            if "secret" in cfg:
+                cfg["secret"] = "********"
+            hook = {
+                "id": hid,
+                "name": "web",
+                "active": body.get("active", True),
+                "events": list(body.get("events", ["push"])),
+                "config": cfg,
+            }
+            hooks.append(hook)
+            self._persist()
+            return self._response(201, hook)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_repo_hook(
+        self, method: str, full_repo: str, hook_id: int, body: dict[str, Any]
+    ) -> httpx.Response:
+        hooks: list[dict[str, Any]] = self.db.setdefault("repo_hooks", {}).get(full_repo, [])
+        for idx, hook in enumerate(hooks):
+            if hook["id"] == hook_id:
+                if method == "GET":
+                    return self._response(200, hook)
+                if method == "PATCH":
+                    if "config" in body and isinstance(body["config"], dict):
+                        cfg = dict(body["config"])
+                        if "secret" in cfg:
+                            cfg["secret"] = "********"
+                        hook["config"] = cfg
+                    for k in ("active", "events"):
+                        if k in body:
+                            hook[k] = body[k]
+                    self._persist()
+                    return self._response(200, hook)
+                if method == "DELETE":
+                    hooks.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Repo hook not found"})
+
+    def _handle_deploy_keys(
+        self, method: str, full_repo: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        keys: list[dict[str, Any]] = self.db.setdefault("deploy_keys", {}).setdefault(full_repo, [])
+        if method == "GET":
+            return self._response(200, keys)
+        if method == "POST":
+            kid = self._next_id()
+            key_obj = {
+                "id": kid,
+                "title": body.get("title", ""),
+                "key": body.get("key", ""),
+                "read_only": bool(body.get("read_only", True)),
+            }
+            keys.append(key_obj)
+            self._persist()
+            return self._response(201, key_obj)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_deploy_key(self, method: str, full_repo: str, key_id: int) -> httpx.Response:
+        keys: list[dict[str, Any]] = self.db.setdefault("deploy_keys", {}).get(full_repo, [])
+        for idx, k in enumerate(keys):
+            if k["id"] == key_id:
+                if method == "GET":
+                    return self._response(200, k)
+                if method == "DELETE":
+                    keys.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Deploy key not found"})
 
     def _handle_repo_contents(
         self, method: str, full_repo: str, branch: str, file_path: str, body: dict[str, Any]

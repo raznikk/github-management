@@ -158,6 +158,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "enterprise_organization",
             "enterprise_audit_stream",
             "enterprise_custom_role",
+            "copilot_enterprise_policy",
         }:
             ent = str(spec.attributes.get("enterprise", ""))
             if ent in enterprise_policy_by_slug:
@@ -177,6 +178,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "custom_organization_role",
             "custom_repository_role",
             "security_manager_team",
+            "codespaces_policy",
         }:
             org = str(spec.attributes.get("org", ""))
             if org in org_by_name:
@@ -185,6 +187,8 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "ruleset",
             "repository_secret",
             "repository_environment",
+            "repository_webhook",
+            "repository_deploy_key",
             "security_analysis",
         }:
             repo_ref = str(spec.attributes.get("repository", ""))
