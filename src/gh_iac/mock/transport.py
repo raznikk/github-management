@@ -325,19 +325,174 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                 return self._response(405, {"message": "Method Not Allowed"})
         return self._response(404, {"message": "Not Found"})
 
+    def _repo_to_graphql(self, repo: dict[str, Any]) -> dict[str, Any]:
+        full_name = str(repo["full_name"])
+        rulesets = self.db["rulesets"].get(full_name, [])
+        return {
+            "id": repo["node_id"],
+            "databaseId": repo["id"],
+            "name": repo["name"],
+            "nameWithOwner": full_name,
+            "description": repo.get("description", ""),
+            "visibility": str(repo.get("visibility", "private")).upper(),
+            "defaultBranchRef": {"name": repo.get("default_branch", "main")},
+            "deleteBranchOnMerge": repo.get("delete_branch_on_merge", False),
+            "squashMergeAllowed": repo.get("allow_squash_merge", True),
+            "mergeCommitAllowed": repo.get("allow_merge_commit", True),
+            "rebaseMergeAllowed": repo.get("allow_rebase_merge", True),
+            "hasIssuesEnabled": repo.get("has_issues", True),
+            "hasWikiEnabled": repo.get("has_wiki", True),
+            "isArchived": repo.get("archived", False),
+            "repositoryTopics": {
+                "nodes": [{"topic": {"name": t}} for t in repo.get("topics", [])]
+            },
+            "rulesets": {
+                "nodes": [
+                    {
+                        "databaseId": rs["id"],
+                        "name": rs["name"],
+                        "target": str(rs.get("target", "branch")).upper(),
+                        "enforcement": str(rs.get("enforcement", "active")).upper(),
+                        "conditions": rs.get("conditions", {}),
+                        "rules": rs.get("rules", []),
+                        "bypassActors": rs.get("bypass_actors", []),
+                    }
+                    for rs in rulesets
+                ]
+            },
+        }
+
+    def _find_repo_by_node_id(self, node_id: str) -> dict[str, Any] | None:
+        repos: dict[str, dict[str, Any]] = self.db["repositories"]
+        for repo in repos.values():
+            if repo.get("node_id") == node_id:
+                return repo
+        return None
+
     def _handle_graphql(self, body: dict[str, Any]) -> httpx.Response:
         query = str(body.get("query", ""))
         variables = body.get("variables") or {}
         data: dict[str, Any] = {
             "rateLimit": {"limit": 5000, "remaining": self.remaining, "cost": 1}
         }
+
+        # Mutations
+        if "createRepository" in query:
+            inp = variables.get("input", {})
+            owner_id = inp.get("ownerId")
+            org_login = next(
+                (k for k, o in self.db["organizations"].items() if o["node_id"] == owner_id),
+                "acme",
+            )
+            name = str(inp.get("name", ""))
+            full_name = f"{org_login}/{name}"
+            rid = self._next_id()
+            vis = str(inp.get("visibility", "PRIVATE")).lower()
+            repo = {
+                "id": rid,
+                "node_id": f"R_mock_{rid}",
+                "org": org_login,
+                "name": name,
+                "full_name": full_name,
+                "description": inp.get("description", ""),
+                "private": vis != "public",
+                "visibility": vis,
+                "default_branch": "main",
+                "delete_branch_on_merge": False,
+                "allow_squash_merge": True,
+                "allow_merge_commit": True,
+                "allow_rebase_merge": True,
+                "has_issues": inp.get("hasIssuesEnabled", True),
+                "has_wiki": inp.get("hasWikiEnabled", True),
+                "archived": False,
+                "topics": [],
+            }
+            self.db["repositories"][full_name] = repo
+            self._persist()
+            data["createRepository"] = {"repository": self._repo_to_graphql(repo)}
+            return self._response(200, {"data": data})
+
+        if "updateRepository" in query:
+            inp = variables.get("input", {})
+            found_repo = self._find_repo_by_node_id(str(inp.get("repositoryId", "")))
+            if found_repo is None:
+                return self._response(200, {"errors": [{"message": "Repository not found"}]})
+            mapping = {
+                "description": "description",
+                "hasIssuesEnabled": "has_issues",
+                "hasWikiEnabled": "has_wiki",
+                "deleteBranchOnMerge": "delete_branch_on_merge",
+                "squashMergeAllowed": "allow_squash_merge",
+                "mergeCommitAllowed": "allow_merge_commit",
+                "rebaseMergeAllowed": "allow_rebase_merge",
+            }
+            for gql_key, rest_key in mapping.items():
+                if gql_key in inp and inp[gql_key] is not None:
+                    found_repo[rest_key] = inp[gql_key]
+            self._persist()
+            data["updateRepository"] = {"repository": self._repo_to_graphql(found_repo)}
+            return self._response(200, {"data": data})
+
+        if "updateTopics" in query:
+            inp = variables.get("input", {})
+            found_repo = self._find_repo_by_node_id(str(inp.get("repositoryId", "")))
+            if found_repo is None:
+                return self._response(200, {"errors": [{"message": "Repository not found"}]})
+            found_repo["topics"] = list(inp.get("topicNames", []))
+            self._persist()
+            data["updateTopics"] = {"repository": self._repo_to_graphql(found_repo)}
+            return self._response(200, {"data": data})
+
+        # Queries
         if "viewer" in query:
             data["viewer"] = {"login": "gh-iac-mock-bot"}
+
         if "organization" in query:
-            login = variables.get("login", "acme")
-            data["organization"] = self.db["organizations"].get(login)
-        if "repository" in query:
-            owner = variables.get("owner", "acme")
-            name = variables.get("name", "")
-            data["repository"] = self.db["repositories"].get(f"{owner}/{name}")
+            login = str(variables.get("login", "acme"))
+            org = self.db["organizations"].get(login)
+            if org is None:
+                data["organization"] = None
+            else:
+                org_gql: dict[str, Any] = {
+                    "id": org["node_id"],
+                    "databaseId": org["id"],
+                    "login": org["login"],
+                    "name": org.get("name"),
+                    "description": org.get("description"),
+                    "email": org.get("email"),
+                    "requiresTwoFactorAuthentication": org.get("two_factor_requirement_enabled"),
+                }
+                if "team(" in query:
+                    slug = str(variables.get("slug", ""))
+                    team = self.db["teams"].get(f"{login}/{slug}")
+                    if team is None:
+                        org_gql["team"] = None
+                    else:
+                        org_gql["team"] = {
+                            "id": team["node_id"],
+                            "databaseId": team["id"],
+                            "slug": team["slug"],
+                            "name": team["name"],
+                            "description": team.get("description", ""),
+                            "privacy": "SECRET"
+                            if team.get("privacy") == "secret"
+                            else "VISIBLE",
+                            "repositories": {
+                                "edges": [
+                                    {
+                                        "permission": str(perm).upper(),
+                                        "node": {"nameWithOwner": full_repo},
+                                    }
+                                    for full_repo, perm in team.get("repos", {}).items()
+                                ]
+                            },
+                        }
+                data["organization"] = org_gql
+
+        if "repository(" in query:
+            owner = str(variables.get("owner", "acme"))
+            name = str(variables.get("name", ""))
+            repo = self.db["repositories"].get(f"{owner}/{name}")
+            data["repository"] = self._repo_to_graphql(repo) if repo is not None else None
+
         return self._response(200, {"data": data})
