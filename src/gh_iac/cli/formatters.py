@@ -58,6 +58,44 @@ def format_plan_json(plans: list[ResourcePlan]) -> str:
     return json.dumps(payload, indent=2)
 
 
+def format_plan_markdown(plans: list[ResourcePlan]) -> str:
+    """Format plans as a collapsible GitHub PR comment in Markdown."""
+    counts = {action: 0 for action in PlanAction}
+    for p in plans:
+        counts[p.action] += 1
+
+    lines = [
+        "## `gh-iac` Execution Plan",
+        "",
+        "| Action | Count |",
+        "| --- | ---: |",
+        f"| 🟢 Create | {counts[PlanAction.CREATE]} |",
+        f"| 🟡 Update | {counts[PlanAction.UPDATE]} |",
+        f"| 🔴 Delete | {counts[PlanAction.DELETE]} |",
+        f"| 🟣 Drift | {counts[PlanAction.DRIFT]} |",
+        f"| ⚪ Unchanged | {counts[PlanAction.NOOP]} |",
+        "",
+    ]
+
+    changed = [p for p in plans if p.action != PlanAction.NOOP]
+    if not changed:
+        lines.append("No changes required — infrastructure matches TOML configuration.")
+        return "\n".join(lines) + "\n"
+
+    lines.append(f"<details><summary>Show detailed diff ({len(changed)} resource(s))</summary>")
+    lines.append("")
+    lines.append("```diff")
+    for p in changed:
+        symbol = _ACTION_STYLES[p.action][0]
+        lines.append(f"{symbol} {p.action.value} {p.resource_id}")
+        for change in p.changes:
+            lines.append(f"  {change.field}: {change.before!r} -> {change.after!r}")
+    lines.append("```")
+    lines.append("")
+    lines.append("</details>")
+    return "\n".join(lines) + "\n"
+
+
 def _toml_key(key: str) -> str:
     return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
 

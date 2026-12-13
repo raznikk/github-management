@@ -68,14 +68,32 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
     return merged
 
 
-def _extract_resources(path: Path, data: dict[str, Any]) -> list[ResourceSpec]:
-    """Extract flat `[<kind>.<key>]` resource tables from a parsed TOML document."""
+def _extract_resources(
+    path: Path, data: dict[str, Any]
+) -> tuple[list[ResourceSpec], dict[str, dict[str, Any]]]:
+    """Extract flat `[<kind>.<key>]` resource tables and `[template.<name>]` definitions."""
     resources: list[ResourceSpec] = []
+    templates: dict[str, dict[str, Any]] = {}
     for top_key, value in data.items():
+        if top_key == "template":
+            if not isinstance(value, dict):
+                raise ConfigLoadError(
+                    "Top-level section '[template]' must be a table of named templates.",
+                    path=path,
+                )
+            for tpl_name, tpl_attrs in value.items():
+                if not isinstance(tpl_attrs, dict):
+                    raise ConfigLoadError(
+                        f"Template '[template.{tpl_name}]' must be a TOML table.",
+                        path=path,
+                    )
+                templates[str(tpl_name)] = tpl_attrs
+            continue
+
         if top_key not in SUPPORTED_KINDS:
             allowed = ", ".join(SUPPORTED_KINDS)
             raise ConfigLoadError(
-                f"Unknown top-level resource kind '[{top_key}]'. Expected one of: {allowed}.",
+                f"Unknown top-level resource kind '[{top_key}]'. Expected one of: {allowed}, or template.",
                 path=path,
             )
         if not isinstance(value, dict):
@@ -105,7 +123,7 @@ def _extract_resources(path: Path, data: dict[str, Any]) -> list[ResourceSpec]:
                 ) from exc
             resources.append(spec)
 
-    return resources
+    return resources, templates
 
 
 def _discover_base_toml_files(root_dir: Path) -> list[Path]:
@@ -149,11 +167,19 @@ def load_workspace(root_dir: str | Path, *, env: str | None = None) -> LoadedWor
 
     project = load_project_config(root)
 
-    # 1. Load base resource files (duplicate resource IDs are an error)
+    # 1. Load base resource files & templates (duplicate resource/template IDs are an error)
     by_id: dict[str, ResourceSpec] = {}
+    templates: dict[str, tuple[dict[str, Any], Path]] = {}
     for toml_file in _discover_base_toml_files(root):
         parsed = _parse_toml_file(toml_file)
-        for spec in _extract_resources(toml_file, parsed):
+        file_resources, file_templates = _extract_resources(toml_file, parsed)
+        for tpl_name, tpl_attrs in file_templates.items():
+            if tpl_name in templates:
+                raise DuplicateResourceError(
+                    f"template.{tpl_name}", templates[tpl_name][1], toml_file
+                )
+            templates[tpl_name] = (tpl_attrs, toml_file)
+        for spec in file_resources:
             if spec.resource_id in by_id:
                 raise DuplicateResourceError(
                     spec.resource_id,
@@ -183,7 +209,11 @@ def load_workspace(root_dir: str | Path, *, env: str | None = None) -> LoadedWor
         seen_in_overlay: dict[str, Path] = {}
         for overlay_file in sorted(overlay_dir.rglob("*.toml")):
             parsed = _parse_toml_file(overlay_file)
-            for spec in _extract_resources(overlay_file, parsed):
+            ov_resources, ov_templates = _extract_resources(overlay_file, parsed)
+            for tpl_name, tpl_attrs in ov_templates.items():
+                base_tpl = templates[tpl_name][0] if tpl_name in templates else {}
+                templates[tpl_name] = (_deep_merge(base_tpl, tpl_attrs), overlay_file)
+            for spec in ov_resources:
                 if spec.resource_id in seen_in_overlay:
                     raise DuplicateResourceError(
                         spec.resource_id,
@@ -203,9 +233,27 @@ def load_workspace(root_dir: str | Path, *, env: str | None = None) -> LoadedWor
                 else:
                     by_id[spec.resource_id] = spec
 
+    # 3. Resolve `extends = "<template>"` (or list of templates) on each resource
+    resolved_resources: list[ResourceSpec] = []
+    for spec in by_id.values():
+        attrs = dict(spec.attributes)
+        extends = attrs.pop("extends", None)
+        if extends is not None:
+            tpl_names = [extends] if isinstance(extends, str) else list(extends)
+            merged_base: dict[str, Any] = {}
+            for tpl_name in tpl_names:
+                if tpl_name not in templates:
+                    raise ConfigLoadError(
+                        f"Resource '{spec.resource_id}' extends unknown template '{tpl_name}'.",
+                        path=spec.source_file,
+                    )
+                merged_base = _deep_merge(merged_base, templates[tpl_name][0])
+            attrs = _deep_merge(merged_base, attrs)
+        resolved_resources.append(spec.model_copy(update={"attributes": attrs}))
+
     return LoadedWorkspace(
         root_dir=root,
         env=env,
         project=project,
-        resources=list(by_id.values()),
+        resources=resolved_resources,
     )

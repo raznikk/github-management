@@ -10,7 +10,12 @@ from typing import Annotated
 import typer
 from rich.console import Console
 
-from gh_iac.cli.formatters import format_imported_toml, format_plan_json, render_plan_human
+from gh_iac.cli.formatters import (
+    format_imported_toml,
+    format_plan_json,
+    format_plan_markdown,
+    render_plan_human,
+)
 from gh_iac.core.client import GitHubAPIError, GitHubClient
 from gh_iac.core.config import SUPPORTED_KINDS, LoadedWorkspace, ResourceKind, ResourceSpec
 from gh_iac.core.dag import CyclicDependencyError, UnknownDependencyError, infer_dependencies
@@ -149,6 +154,7 @@ def plan(
     concurrency: Annotated[int | None, typer.Option("--concurrency", help="Worker pool size.")] = None,
     mock: Annotated[bool, typer.Option("--mock", help="Use seeded local mock GitHub API.")] = False,
     json_output: Annotated[bool, typer.Option("--json", help="Output machine-readable JSON.")] = False,
+    markdown: Annotated[bool, typer.Option("--markdown", help="Output collapsible PR Markdown.")] = False,
     prune: Annotated[bool, typer.Option("--prune", help="Plan deletion of unmanaged resources.")] = False,
 ) -> None:
     """Compute and display the execution plan without mutating GitHub."""
@@ -162,6 +168,8 @@ def plan(
         raise typer.Exit(code=1) from exc
     if json_output:
         typer.echo(format_plan_json(plans))
+    elif markdown:
+        typer.echo(format_plan_markdown(plans))
     else:
         render_plan_human(plans, console)
 
