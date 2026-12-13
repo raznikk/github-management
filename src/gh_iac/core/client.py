@@ -6,12 +6,13 @@ import asyncio
 import random
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
 
-from gh_iac.core.auth import AuthProvider
-from gh_iac.core.config import TargetConfig
+from gh_iac.core.auth import AuthProvider, build_auth_provider
+from gh_iac.core.config import ProjectConfig, TargetConfig
 from gh_iac.core.secrets import mask_secrets
 
 _DEFAULT_HEADERS = {
@@ -98,6 +99,27 @@ class GitHubClient:
 
     async def aclose(self) -> None:
         await self._http.aclose()
+
+    @classmethod
+    def from_project(
+        cls,
+        project: ProjectConfig,
+        *,
+        mock_override: bool = False,
+        mock_state_file: Path | None = None,
+    ) -> GitHubClient:
+        """Create a `GitHubClient` from `ProjectConfig`, auto-wiring `--mock` transport."""
+        use_mock = mock_override or project.target.mock
+        if use_mock:
+            from gh_iac.mock.transport import MockAuthProvider, MockGitHubTransport
+
+            return cls(
+                target=project.target,
+                auth=MockAuthProvider(),
+                transport=MockGitHubTransport(state_file=mock_state_file),
+            )
+        auth = build_auth_provider(project.auth, api_url=project.target.api_url)
+        return cls(target=project.target, auth=auth)
 
     def _update_rest_rate_limit(self, headers: httpx.Headers) -> None:
         try:
