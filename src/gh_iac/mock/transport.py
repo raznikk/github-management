@@ -298,6 +298,26 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                 method, f"{m.group(1)}/{m.group(2)}", m.group(3), body
             )
 
+        # GitHub App Installations (Org & Enterprise)
+        m = re.fullmatch(r"/orgs/([^/]+)/installations", path)
+        if m:
+            return self._handle_app_installations(method, f"org:{m.group(1)}", body)
+        m = re.fullmatch(r"/orgs/([^/]+)/installations/(\d+)", path)
+        if m:
+            return self._handle_app_installation(method, f"org:{m.group(1)}", int(m.group(2)), body)
+        m = re.fullmatch(r"/enterprises/([^/]+)/apps/organizations/([^/]+)/installations", path)
+        if m:
+            return self._handle_app_installations(
+                method, f"ent:{m.group(1)}/{m.group(2)}", body
+            )
+        m = re.fullmatch(
+            r"/enterprises/([^/]+)/apps/organizations/([^/]+)/installations/(\d+)", path
+        )
+        if m:
+            return self._handle_app_installation(
+                method, f"ent:{m.group(1)}/{m.group(2)}", int(m.group(3)), body
+            )
+
         # Repo Contents API (used by GitHubStateBackend): /repos/{owner}/{repo}/contents/{path}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/contents/(.+)", path)
         if m:
@@ -961,6 +981,49 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
             self._persist()
             return self._response(204)
         return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_app_installations(
+        self, method: str, scope: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        items: list[dict[str, Any]] = self.db.setdefault("app_installations", {}).setdefault(
+            scope, []
+        )
+        if method == "GET":
+            return self._response(200, {"total_count": len(items), "installations": items})
+        if method == "POST":
+            iid = self._next_id()
+            inst = {
+                "id": iid,
+                "app_slug": body.get("app_slug", ""),
+                "client_id": body.get("client_id", ""),
+                "repository_selection": body.get("repository_selection", "selected"),
+                "repositories": list(body.get("repositories", [])),
+            }
+            items.append(inst)
+            self._persist()
+            return self._response(201, inst)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_app_installation(
+        self, method: str, scope: str, inst_id: int, body: dict[str, Any]
+    ) -> httpx.Response:
+        items: list[dict[str, Any]] = self.db.setdefault("app_installations", {}).get(scope, [])
+        for idx, inst in enumerate(items):
+            if inst["id"] == inst_id:
+                if method == "GET":
+                    return self._response(200, inst)
+                if method == "PATCH":
+                    for k in ("repository_selection", "repositories"):
+                        if k in body:
+                            inst[k] = body[k]
+                    self._persist()
+                    return self._response(200, inst)
+                if method == "DELETE":
+                    items.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "App installation not found"})
 
     def _handle_security_manager(self, method: str, org: str, team_slug: str) -> httpx.Response:
         items: list[dict[str, Any]] = self.db.setdefault("security_managers", {}).setdefault(

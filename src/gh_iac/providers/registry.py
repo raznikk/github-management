@@ -12,6 +12,10 @@ from gh_iac.providers.actions import (
     RepositoryActionsPolicyProvider,
     RepositoryVariableProvider,
 )
+from gh_iac.providers.apps import (
+    EnterpriseAppInstallationProvider,
+    OrganizationAppInstallationProvider,
+)
 from gh_iac.providers.base import ResourceProvider
 from gh_iac.providers.enterprise import (
     EMUExternalGroupProvider,
@@ -57,6 +61,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
     return {
         "enterprise_policy": EnterprisePolicyProvider(client),
         "enterprise_actions_policy": EnterpriseActionsPolicyProvider(client),
+        "enterprise_app_installation": EnterpriseAppInstallationProvider(client),
         "enterprise_runner_group": EnterpriseRunnerGroupProvider(client),
         "enterprise_ip_allow_list": EnterpriseIPAllowListProvider(client),
         "enterprise_organization": EnterpriseOrganizationProvider(client),
@@ -68,6 +73,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "emu_team_mapping": EMUTeamMappingProvider(client),
         "organization": OrganizationProvider(client),
         "organization_actions_policy": OrganizationActionsPolicyProvider(client),
+        "organization_app_installation": OrganizationAppInstallationProvider(client),
         "organization_runner_group": OrganizationRunnerGroupProvider(client),
         "organization_member": OrganizationMemberProvider(client),
         "organization_ruleset": OrganizationRulesetProvider(client),

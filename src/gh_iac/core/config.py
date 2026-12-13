@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 ResourceKind = Literal[
     "enterprise_policy",
     "enterprise_actions_policy",
+    "enterprise_app_installation",
     "enterprise_runner_group",
     "enterprise_ip_allow_list",
     "enterprise_organization",
@@ -21,6 +22,7 @@ ResourceKind = Literal[
     "emu_team_mapping",
     "organization",
     "organization_actions_policy",
+    "organization_app_installation",
     "organization_runner_group",
     "organization_member",
     "organization_ruleset",
@@ -45,6 +47,7 @@ ResourceKind = Literal[
 SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
     "enterprise_policy",
     "enterprise_actions_policy",
+    "enterprise_app_installation",
     "enterprise_runner_group",
     "enterprise_ip_allow_list",
     "enterprise_organization",
@@ -56,6 +59,7 @@ SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
     "emu_team_mapping",
     "organization",
     "organization_actions_policy",
+    "organization_app_installation",
     "organization_runner_group",
     "organization_member",
     "organization_ruleset",

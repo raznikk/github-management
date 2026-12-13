@@ -159,6 +159,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "enterprise_audit_stream",
             "enterprise_custom_role",
             "enterprise_actions_policy",
+            "enterprise_app_installation",
             "enterprise_runner_group",
             "copilot_enterprise_policy",
         }:
@@ -174,6 +175,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "repository",
             "organization_member",
             "organization_actions_policy",
+            "organization_app_installation",
             "organization_runner_group",
             "organization_secret",
             "organization_variable",
