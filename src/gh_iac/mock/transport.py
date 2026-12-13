@@ -128,6 +128,27 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_ruleset(method, m.group(1), m.group(2), int(m.group(3)), body)
 
+        # Enterprise Audit Log Streams: /enterprises/{slug}/audit-log/streams[/{id}]
+        m = re.fullmatch(r"/enterprises/([^/]+)/audit-log/streams", path)
+        if m:
+            return self._handle_audit_streams(method, m.group(1), body)
+        m = re.fullmatch(r"/enterprises/([^/]+)/audit-log/streams/(\d+)", path)
+        if m:
+            return self._handle_audit_stream(method, m.group(1), int(m.group(2)), body)
+
+        # EMU SCIM 2.0 Users & Groups: /scim/v2/enterprises/{slug}/Users|Groups[/{id}]
+        m = re.fullmatch(r"/scim/v2/enterprises/([^/]+)/(Users|Groups)", path)
+        if m:
+            return self._handle_scim_collection(method, m.group(1), m.group(2), body)
+        m = re.fullmatch(r"/scim/v2/enterprises/([^/]+)/(Users|Groups)/([^/]+)", path)
+        if m:
+            return self._handle_scim_item(method, m.group(1), m.group(2), m.group(3), body)
+
+        # EMU Team External Group Mapping: /orgs/{org}/teams/{slug}/external-groups
+        m = re.fullmatch(r"/orgs/([^/]+)/teams/([^/]+)/external-groups", path)
+        if m:
+            return self._handle_team_external_group(method, m.group(1), m.group(2), body)
+
         return self._response(404, {"message": f"Mock endpoint not found: {method} {path}"})
 
     def _handle_org(self, method: str, org: str, body: dict[str, Any]) -> httpx.Response:
@@ -369,6 +390,146 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                 return repo
         return None
 
+    def _find_enterprise_by_node_id(self, node_id: str) -> dict[str, Any] | None:
+        enterprises: dict[str, dict[str, Any]] = self.db.get("enterprises", {})
+        for ent in enterprises.values():
+            if ent.get("node_id") == node_id:
+                return ent
+        return None
+
+    def _enterprise_to_graphql(self, ent: dict[str, Any]) -> dict[str, Any]:
+        orgs = [
+            {"id": o["node_id"], "databaseId": o["id"], "login": o["login"], "name": o.get("name")}
+            for o in self.db.get("organizations", {}).values()
+        ]
+        return {
+            "id": ent["node_id"],
+            "databaseId": ent["id"],
+            "slug": ent["slug"],
+            "name": ent["name"],
+            "ownerInfo": {
+                "defaultRepositoryPermissionSetting": ent.get(
+                    "default_repository_permission_setting", "READ"
+                ),
+                "twoFactorRequiredSetting": ent.get("two_factor_required_setting", "ENABLED"),
+                "membersCanCreateRepositoriesSetting": ent.get(
+                    "members_can_create_repositories_setting", "PRIVATE"
+                ),
+                "ipAllowListEnabledSetting": ent.get("ip_allow_list_enabled_setting", "ENABLED"),
+                "ipAllowListEntries": {"nodes": list(ent.get("ip_allow_list_entries", []))},
+            },
+            "organizations": {"nodes": orgs},
+        }
+
+    def _handle_audit_streams(
+        self, method: str, slug: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        ent = self.db.get("enterprises", {}).get(slug)
+        if ent is None:
+            return self._response(404, {"message": "Enterprise not found"})
+        streams: list[dict[str, Any]] = ent.setdefault("audit_streams", [])
+        if method == "GET":
+            return self._response(200, streams)
+        if method == "POST":
+            sid = self._next_id()
+            stream = {
+                "id": sid,
+                "stream_type": body.get("stream_type", "Amazon S3"),
+                "enabled": body.get("enabled", True),
+                "vendor_specific": body.get("vendor_specific", {}),
+            }
+            streams.append(stream)
+            self._persist()
+            return self._response(201, stream)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_audit_stream(
+        self, method: str, slug: str, stream_id: int, body: dict[str, Any]
+    ) -> httpx.Response:
+        ent = self.db.get("enterprises", {}).get(slug)
+        if ent is None:
+            return self._response(404, {"message": "Enterprise not found"})
+        streams: list[dict[str, Any]] = ent.setdefault("audit_streams", [])
+        for idx, st in enumerate(streams):
+            if st["id"] == stream_id:
+                if method == "GET":
+                    return self._response(200, st)
+                if method == "PUT":
+                    st.update(body)
+                    st["id"] = stream_id
+                    self._persist()
+                    return self._response(200, st)
+                if method == "DELETE":
+                    streams.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Audit stream not found"})
+
+    def _handle_scim_collection(
+        self, method: str, slug: str, resource: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        ent = self.db.get("enterprises", {}).get(slug)
+        if ent is None:
+            return self._response(404, {"message": "Enterprise not found"})
+        bucket_key = "scim_users" if resource == "Users" else "scim_groups"
+        bucket: dict[str, dict[str, Any]] = ent.setdefault(bucket_key, {})
+        if method == "GET":
+            return self._response(
+                200, {"Resources": list(bucket.values()), "totalResults": len(bucket)}
+            )
+        if method == "POST":
+            item_id = f"scim-{resource.lower()}-{self._next_id()}"
+            item = {"id": item_id, **body}
+            bucket[item_id] = item
+            self._persist()
+            return self._response(201, item)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_scim_item(
+        self, method: str, slug: str, resource: str, item_id: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        ent = self.db.get("enterprises", {}).get(slug)
+        if ent is None:
+            return self._response(404, {"message": "Enterprise not found"})
+        bucket_key = "scim_users" if resource == "Users" else "scim_groups"
+        bucket: dict[str, dict[str, Any]] = ent.setdefault(bucket_key, {})
+        if item_id not in bucket:
+            return self._response(404, {"message": "Not Found"})
+        if method == "GET":
+            return self._response(200, bucket[item_id])
+        if method in {"PUT", "PATCH"}:
+            bucket[item_id].update(body)
+            bucket[item_id]["id"] = item_id
+            self._persist()
+            return self._response(200, bucket[item_id])
+        if method == "DELETE":
+            del bucket[item_id]
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_team_external_group(
+        self, method: str, org: str, slug: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        mappings: dict[str, dict[str, Any]] = self.db.setdefault("team_external_groups", {})
+        key = f"{org}/{slug}"
+        if method == "GET":
+            if key not in mappings:
+                return self._response(200, {"groups": []})
+            return self._response(200, {"groups": [mappings[key]]})
+        if method == "PATCH":
+            group_id = str(body.get("group_id", ""))
+            group_name = str(body.get("group_name", group_id))
+            mappings[key] = {"group_id": group_id, "group_name": group_name}
+            self._persist()
+            return self._response(200, mappings[key])
+        if method == "DELETE":
+            mappings.pop(key, None)
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
     def _handle_graphql(self, body: dict[str, Any]) -> httpx.Response:
         query = str(body.get("query", ""))
         variables = body.get("variables") or {}
@@ -376,7 +537,115 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
             "rateLimit": {"limit": 5000, "remaining": self.remaining, "cost": 1}
         }
 
-        # Mutations
+        # Enterprise Admin GraphQL Mutations
+        if "updateEnterpriseDefaultRepositoryPermissionSetting" in query:
+            inp = variables.get("input", {})
+            ent = self._find_enterprise_by_node_id(str(inp.get("enterpriseId", "")))
+            if ent is None:
+                return self._response(200, {"errors": [{"message": "Enterprise not found"}]})
+            ent["default_repository_permission_setting"] = inp.get("settingValue")
+            self._persist()
+            data["updateEnterpriseDefaultRepositoryPermissionSetting"] = {
+                "enterprise": self._enterprise_to_graphql(ent)
+            }
+            return self._response(200, {"data": data})
+
+        if "updateEnterpriseTwoFactorAuthenticationRequiredSetting" in query:
+            inp = variables.get("input", {})
+            ent = self._find_enterprise_by_node_id(str(inp.get("enterpriseId", "")))
+            if ent is None:
+                return self._response(200, {"errors": [{"message": "Enterprise not found"}]})
+            ent["two_factor_required_setting"] = inp.get("settingValue")
+            self._persist()
+            data["updateEnterpriseTwoFactorAuthenticationRequiredSetting"] = {
+                "enterprise": self._enterprise_to_graphql(ent)
+            }
+            return self._response(200, {"data": data})
+
+        if "updateEnterpriseMembersCanCreateRepositoriesSetting" in query:
+            inp = variables.get("input", {})
+            ent = self._find_enterprise_by_node_id(str(inp.get("enterpriseId", "")))
+            if ent is None:
+                return self._response(200, {"errors": [{"message": "Enterprise not found"}]})
+            ent["members_can_create_repositories_setting"] = inp.get("settingValue")
+            self._persist()
+            data["updateEnterpriseMembersCanCreateRepositoriesSetting"] = {
+                "enterprise": self._enterprise_to_graphql(ent)
+            }
+            return self._response(200, {"data": data})
+
+        if "createIpAllowListEntry" in query:
+            inp = variables.get("input", {})
+            ent = self._find_enterprise_by_node_id(str(inp.get("ownerId", "")))
+            if ent is None:
+                return self._response(200, {"errors": [{"message": "Enterprise not found"}]})
+            entry = {
+                "id": f"IALE_mock_{self._next_id()}",
+                "allowListValue": inp.get("allowListValue", ""),
+                "name": inp.get("name", ""),
+                "isActive": inp.get("isActive", True),
+            }
+            ent.setdefault("ip_allow_list_entries", []).append(entry)
+            self._persist()
+            data["createIpAllowListEntry"] = {"ipAllowListEntry": entry}
+            return self._response(200, {"data": data})
+
+        if "updateIpAllowListEntry" in query:
+            inp = variables.get("input", {})
+            entry_id = str(inp.get("ipAllowListEntryId", ""))
+            for ent in self.db.get("enterprises", {}).values():
+                for entry in ent.get("ip_allow_list_entries", []):
+                    if entry["id"] == entry_id:
+                        for k in ("allowListValue", "name", "isActive"):
+                            if k in inp and inp[k] is not None:
+                                entry[k] = inp[k]
+                        self._persist()
+                        data["updateIpAllowListEntry"] = {"ipAllowListEntry": entry}
+                        return self._response(200, {"data": data})
+            return self._response(200, {"errors": [{"message": "IP allow list entry not found"}]})
+
+        if "deleteIpAllowListEntry" in query:
+            inp = variables.get("input", {})
+            entry_id = str(inp.get("ipAllowListEntryId", ""))
+            for ent in self.db.get("enterprises", {}).values():
+                entries: list[dict[str, Any]] = ent.get("ip_allow_list_entries", [])
+                for idx, entry in enumerate(entries):
+                    if entry["id"] == entry_id:
+                        removed = entries.pop(idx)
+                        self._persist()
+                        data["deleteIpAllowListEntry"] = {"ipAllowListEntry": removed}
+                        return self._response(200, {"data": data})
+            return self._response(200, {"errors": [{"message": "IP allow list entry not found"}]})
+
+        if "createEnterpriseOrganization" in query:
+            inp = variables.get("input", {})
+            ent = self._find_enterprise_by_node_id(str(inp.get("enterpriseId", "")))
+            if ent is None:
+                return self._response(200, {"errors": [{"message": "Enterprise not found"}]})
+            login = str(inp.get("login", ""))
+            oid = self._next_id()
+            org = {
+                "id": oid,
+                "node_id": f"O_mock_{oid}",
+                "login": login,
+                "name": inp.get("profileName", login),
+                "description": "",
+                "email": inp.get("billingEmail", ""),
+                "two_factor_requirement_enabled": True,
+            }
+            self.db.setdefault("organizations", {})[login] = org
+            self._persist()
+            data["createEnterpriseOrganization"] = {
+                "organization": {
+                    "id": org["node_id"],
+                    "databaseId": org["id"],
+                    "login": org["login"],
+                    "name": org["name"],
+                }
+            }
+            return self._response(200, {"data": data})
+
+        # Repository Mutations
         if "createRepository" in query:
             inp = variables.get("input", {})
             owner_id = inp.get("ownerId")
@@ -446,6 +715,11 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         # Queries
         if "viewer" in query:
             data["viewer"] = {"login": "gh-iac-mock-bot"}
+
+        if "enterprise(" in query:
+            ent_slug = str(variables.get("slug", "acme-corp"))
+            ent = self.db.get("enterprises", {}).get(ent_slug)
+            data["enterprise"] = self._enterprise_to_graphql(ent) if ent is not None else None
 
         if "organization" in query:
             login = str(variables.get("login", "acme"))

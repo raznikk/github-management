@@ -7,8 +7,27 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ResourceKind = Literal["organization", "team", "repository", "ruleset"]
+ResourceKind = Literal[
+    "enterprise_policy",
+    "enterprise_ip_allow_list",
+    "enterprise_organization",
+    "enterprise_audit_stream",
+    "emu_scim_user",
+    "emu_external_group",
+    "emu_team_mapping",
+    "organization",
+    "team",
+    "repository",
+    "ruleset",
+]
 SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
+    "enterprise_policy",
+    "enterprise_ip_allow_list",
+    "enterprise_organization",
+    "enterprise_audit_stream",
+    "emu_scim_user",
+    "emu_external_group",
+    "emu_team_mapping",
     "organization",
     "team",
     "repository",

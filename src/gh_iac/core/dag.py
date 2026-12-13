@@ -104,21 +104,40 @@ class DependencyGraph:
 def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
     """Build a `DependencyGraph` from explicit `depends_on` and GitHub hierarchy rules.
 
-    Hierarchy: `organization` -> `team` / `repository` -> `ruleset`.
+    Hierarchy: `enterprise_policy` -> `enterprise_organization` -> `organization` -> `team`/`repository` -> `ruleset`,
+    and `emu_external_group` + `team` -> `emu_team_mapping`.
     """
     graph = DependencyGraph()
+    enterprise_policy_by_slug: dict[str, str] = {}
+    enterprise_org_by_login: dict[str, str] = {}
     org_by_name: dict[str, str] = {}
+    team_by_key: dict[str, str] = {}
     repo_by_full_name: dict[str, str] = {}
+    emu_group_by_name: dict[str, str] = {}
 
     for spec in resources:
-        if spec.kind == "organization":
-            name = str(spec.attributes.get("name") or spec.attributes.get("login") or spec.key)
+        if spec.kind == "enterprise_policy":
+            slug = str(spec.attributes.get("enterprise") or spec.attributes.get("slug") or spec.key)
+            enterprise_policy_by_slug[slug] = spec.resource_id
+        elif spec.kind == "enterprise_organization":
+            login = str(spec.attributes.get("login") or spec.key)
+            enterprise_org_by_login[login] = spec.resource_id
+        elif spec.kind == "organization":
+            name = str(spec.attributes.get("login") or spec.attributes.get("name") or spec.key)
             org_by_name[name] = spec.resource_id
+        elif spec.kind == "team":
+            org = str(spec.attributes.get("org", ""))
+            slug = str(spec.attributes.get("slug") or spec.attributes.get("name") or spec.key)
+            if org:
+                team_by_key[f"{org}/{slug}"] = spec.resource_id
         elif spec.kind == "repository":
             org = str(spec.attributes.get("org", ""))
             name = str(spec.attributes.get("name", spec.key))
             if org:
                 repo_by_full_name[f"{org}/{name}"] = spec.resource_id
+        elif spec.kind == "emu_external_group":
+            display = str(spec.attributes.get("display_name") or spec.key)
+            emu_group_by_name[display] = spec.resource_id
 
     known_ids = {spec.resource_id for spec in resources}
     for spec in resources:
@@ -134,7 +153,15 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
                 deps.add(dep_id)
 
         # Implicit GitHub hierarchy dependencies
-        if spec.kind in {"team", "repository"}:
+        if spec.kind in {"enterprise_ip_allow_list", "enterprise_organization", "enterprise_audit_stream"}:
+            ent = str(spec.attributes.get("enterprise", ""))
+            if ent in enterprise_policy_by_slug:
+                deps.add(enterprise_policy_by_slug[ent])
+        elif spec.kind == "organization":
+            login = str(spec.attributes.get("login") or spec.attributes.get("name") or spec.key)
+            if login in enterprise_org_by_login:
+                deps.add(enterprise_org_by_login[login])
+        elif spec.kind in {"team", "repository"}:
             org = str(spec.attributes.get("org", ""))
             if org in org_by_name:
                 deps.add(org_by_name[org])
@@ -142,6 +169,14 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             repo_ref = str(spec.attributes.get("repository", ""))
             if repo_ref in repo_by_full_name:
                 deps.add(repo_by_full_name[repo_ref])
+        elif spec.kind == "emu_team_mapping":
+            org = str(spec.attributes.get("org", ""))
+            team_slug = str(spec.attributes.get("team_slug", ""))
+            group_name = str(spec.attributes.get("group_name", ""))
+            if f"{org}/{team_slug}" in team_by_key:
+                deps.add(team_by_key[f"{org}/{team_slug}"])
+            if group_name in emu_group_by_name:
+                deps.add(emu_group_by_name[group_name])
 
         graph.add_node(spec.resource_id, depends_on=deps)
 

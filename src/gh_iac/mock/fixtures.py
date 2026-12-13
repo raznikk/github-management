@@ -6,6 +6,57 @@ import copy
 from typing import Any
 
 _DEFAULT_SEED: dict[str, Any] = {
+    "enterprises": {
+        "acme-corp": {
+            "id": 9001,
+            "node_id": "E_kgDOAAAjKQ",
+            "slug": "acme-corp",
+            "name": "Acme Corporation Enterprise",
+            "default_repository_permission_setting": "READ",
+            "two_factor_required_setting": "ENABLED",
+            "members_can_create_repositories_setting": "PRIVATE",
+            "ip_allow_list_enabled_setting": "ENABLED",
+            "ip_allow_list_entries": [
+                {
+                    "id": "IALE_mock_1",
+                    "allowListValue": "203.0.113.0/24",
+                    "name": "Corporate VPN",
+                    "isActive": True,
+                }
+            ],
+            "audit_streams": [
+                {
+                    "id": 7001,
+                    "stream_type": "Amazon S3",
+                    "enabled": True,
+                    "vendor_specific": {
+                        "bucket": "acme-github-audit-logs",
+                        "region": "us-east-1",
+                        "authentication_type": "oidc",
+                    },
+                }
+            ],
+            "scim_users": {
+                "scim-user-1": {
+                    "id": "scim-user-1",
+                    "userName": "alice_acme",
+                    "displayName": "Alice Engineer",
+                    "active": True,
+                    "emails": [{"value": "alice@acme.example", "primary": True}],
+                }
+            },
+            "scim_groups": {
+                "scim-grp-1": {
+                    "id": "scim-grp-1",
+                    "displayName": "idp-platform-eng",
+                    "members": [{"value": "scim-user-1"}],
+                }
+            },
+        }
+    },
+    "team_external_groups": {
+        "acme/platform": {"group_id": "scim-grp-1", "group_name": "idp-platform-eng"}
+    },
     "organizations": {
         "acme": {
             "id": 1001,
