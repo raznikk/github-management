@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
 import httpx
 import jwt
@@ -22,15 +22,16 @@ class AuthError(Exception):
     """Raised when credentials are missing, invalid, or cannot be exchanged."""
 
 
-class AuthProvider(ABC):
-    """Abstract base class for GitHub authentication adapters."""
+@runtime_checkable
+class AuthProvider(Protocol):
+    """Structural protocol for GitHub authentication adapters."""
 
-    @abstractmethod
     async def get_token(self, client: httpx.AsyncClient) -> SecretString:
         """Return a valid bearer token for GitHub API requests."""
+        ...
 
 
-class PATAuthProvider(AuthProvider):
+class PATAuthProvider:
     """Personal Access Token (Fine-grained or Classic) resolved from an environment variable."""
 
     def __init__(self, token_env: str = "GITHUB_TOKEN") -> None:
@@ -46,7 +47,7 @@ class PATAuthProvider(AuthProvider):
         return SecretString(raw)
 
 
-class GitHubAppAuthProvider(AuthProvider):
+class GitHubAppAuthProvider:
     """GitHub App authentication with RS256 JWT signing and installation token rotation."""
 
     def __init__(

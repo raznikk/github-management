@@ -7,12 +7,11 @@ import hashlib
 import json
 import os
 import tempfile
-from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -92,36 +91,32 @@ class StateFile(BaseModel):
         return self.model_copy(update={"resources": clean_resources})
 
 
-class StateBackend(ABC):
-    """Abstract interface for pluggable `gh-iac` state storage & distributed locking."""
+@runtime_checkable
+class StateBackend(Protocol):
+    """Structural protocol for pluggable `gh-iac` state storage & distributed locking."""
 
-    @abstractmethod
     async def read(self) -> StateFile:
         """Read and return the current `StateFile` (empty `StateFile` if none exists yet)."""
+        ...
 
-    @abstractmethod
     async def write(self, state: StateFile) -> None:
         """Persist `state` atomically, sanitizing sensitive fields."""
+        ...
 
-    @abstractmethod
     async def lock(self, holder: str = "gh-iac") -> None:
         """Acquire an exclusive state lock or raise `StateLockError`."""
+        ...
 
-    @abstractmethod
     async def unlock(self) -> None:
         """Release the state lock if held."""
+        ...
 
-    @asynccontextmanager
-    async def locked(self, holder: str = "gh-iac") -> AsyncIterator[None]:
+    def locked(self, holder: str = "gh-iac") -> AbstractAsyncContextManager[None]:
         """Async context manager that acquires and reliably releases the state lock."""
-        await self.lock(holder=holder)
-        try:
-            yield
-        finally:
-            await self.unlock()
+        ...
 
 
-class LocalStateBackend(StateBackend):
+class LocalStateBackend:
     """Local filesystem JSON state backend with atomic writes and exclusive lockfile."""
 
     def __init__(self, path: str | Path) -> None:
@@ -200,6 +195,14 @@ class LocalStateBackend(StateBackend):
 
     async def unlock(self) -> None:
         await asyncio.to_thread(self._unlock_sync)
+
+    @asynccontextmanager
+    async def locked(self, holder: str = "gh-iac") -> AsyncIterator[None]:
+        await self.lock(holder=holder)
+        try:
+            yield
+        finally:
+            await self.unlock()
 
 
 def build_state_backend(config: StateConfig, *, root_dir: Path) -> StateBackend:

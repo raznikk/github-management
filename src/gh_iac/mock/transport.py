@@ -10,12 +10,11 @@ from typing import Any
 
 import httpx
 
-from gh_iac.core.auth import AuthProvider
 from gh_iac.core.secrets import SecretString
 from gh_iac.mock.fixtures import default_seed_data
 
 
-class MockAuthProvider(AuthProvider):
+class MockAuthProvider:
     """Auth provider for `--mock` mode that requires no live credentials."""
 
     async def get_token(self, client: httpx.AsyncClient) -> SecretString:
