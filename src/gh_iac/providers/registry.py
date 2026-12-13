@@ -24,6 +24,8 @@ from gh_iac.providers.organization import (
     OrganizationMemberProvider,
     OrganizationProvider,
     OrganizationRulesetProvider,
+    OrganizationVariableProvider,
+    OrganizationWebhookProvider,
     TeamProvider,
 )
 from gh_iac.providers.repository import (
@@ -47,6 +49,8 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "organization_member": OrganizationMemberProvider(client),
         "organization_ruleset": OrganizationRulesetProvider(client),
         "organization_secret": OrganizationSecretProvider(client),
+        "organization_variable": OrganizationVariableProvider(client),
+        "organization_webhook": OrganizationWebhookProvider(client),
         "custom_repository_role": CustomRepositoryRoleProvider(client),
         "security_analysis": SecurityAnalysisProvider(client),
         "team": TeamProvider(client),

@@ -196,6 +196,22 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_org_membership(method, m.group(1), m.group(2), body)
 
+        # Org Webhooks: /orgs/{org}/hooks[/{id}]
+        m = re.fullmatch(r"/orgs/([^/]+)/hooks", path)
+        if m:
+            return self._handle_org_hooks(method, m.group(1), body)
+        m = re.fullmatch(r"/orgs/([^/]+)/hooks/(\d+)", path)
+        if m:
+            return self._handle_org_hook(method, m.group(1), int(m.group(2)), body)
+
+        # Org Actions Variables: /orgs/{org}/actions/variables[/{name}]
+        m = re.fullmatch(r"/orgs/([^/]+)/actions/variables", path)
+        if m:
+            return self._handle_org_variables(method, m.group(1), body)
+        m = re.fullmatch(r"/orgs/([^/]+)/actions/variables/([^/]+)", path)
+        if m:
+            return self._handle_org_variable(method, m.group(1), m.group(2), body)
+
         # Repo Contents API (used by GitHubStateBackend): /repos/{owner}/{repo}/contents/{path}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/contents/(.+)", path)
         if m:
@@ -767,6 +783,95 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
             if username not in bucket:
                 return self._response(404, {"message": "Membership not found"})
             del bucket[username]
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_org_hooks(self, method: str, org: str, body: dict[str, Any]) -> httpx.Response:
+        hooks: list[dict[str, Any]] = self.db.setdefault("org_hooks", {}).setdefault(org, [])
+        if method == "GET":
+            return self._response(200, hooks)
+        if method == "POST":
+            hid = self._next_id()
+            cfg = dict(body.get("config") or {})
+            if "secret" in cfg:
+                cfg["secret"] = "********"
+            hook = {
+                "id": hid,
+                "name": body.get("name", "web"),
+                "active": body.get("active", True),
+                "events": list(body.get("events", ["push"])),
+                "config": cfg,
+            }
+            hooks.append(hook)
+            self._persist()
+            return self._response(201, hook)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_org_hook(
+        self, method: str, org: str, hook_id: int, body: dict[str, Any]
+    ) -> httpx.Response:
+        hooks: list[dict[str, Any]] = self.db.setdefault("org_hooks", {}).get(org, [])
+        for idx, hook in enumerate(hooks):
+            if hook["id"] == hook_id:
+                if method == "GET":
+                    return self._response(200, hook)
+                if method == "PATCH":
+                    if "config" in body and isinstance(body["config"], dict):
+                        cfg = dict(body["config"])
+                        if "secret" in cfg:
+                            cfg["secret"] = "********"
+                        hook["config"] = cfg
+                    for k in ("active", "events"):
+                        if k in body:
+                            hook[k] = body[k]
+                    self._persist()
+                    return self._response(200, hook)
+                if method == "DELETE":
+                    hooks.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Hook not found"})
+
+    def _handle_org_variables(self, method: str, org: str, body: dict[str, Any]) -> httpx.Response:
+        bucket: dict[str, dict[str, Any]] = self.db.setdefault("org_variables", {}).setdefault(
+            org, {}
+        )
+        if method == "GET":
+            return self._response(
+                200, {"total_count": len(bucket), "variables": list(bucket.values())}
+            )
+        if method == "POST":
+            name = str(body.get("name", ""))
+            var = {
+                "name": name,
+                "value": str(body.get("value", "")),
+                "visibility": str(body.get("visibility", "private")),
+            }
+            bucket[name] = var
+            self._persist()
+            return self._response(201, var)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_org_variable(
+        self, method: str, org: str, name: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        bucket: dict[str, dict[str, Any]] = self.db.setdefault("org_variables", {}).setdefault(
+            org, {}
+        )
+        if name not in bucket:
+            return self._response(404, {"message": "Variable not found"})
+        if method == "GET":
+            return self._response(200, bucket[name])
+        if method == "PATCH":
+            for k in ("value", "visibility"):
+                if k in body:
+                    bucket[name][k] = body[k]
+            self._persist()
+            return self._response(204)
+        if method == "DELETE":
+            del bucket[name]
             self._persist()
             return self._response(204)
         return self._response(405, {"message": "Method Not Allowed"})
