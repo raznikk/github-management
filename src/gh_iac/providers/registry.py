@@ -19,7 +19,11 @@ from gh_iac.providers.governance import (
     RepositorySecretProvider,
 )
 from gh_iac.providers.organization import OrganizationProvider, TeamProvider
-from gh_iac.providers.repository import RepositoryProvider, RepositoryRulesetProvider
+from gh_iac.providers.repository import (
+    RepositoryEnvironmentProvider,
+    RepositoryProvider,
+    RepositoryRulesetProvider,
+)
 
 
 def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, ResourceProvider]:
@@ -36,6 +40,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "organization_secret": OrganizationSecretProvider(client),
         "team": TeamProvider(client),
         "repository": RepositoryProvider(client),
+        "repository_environment": RepositoryEnvironmentProvider(client),
         "repository_secret": RepositorySecretProvider(client),
         "ruleset": RepositoryRulesetProvider(client),
     }

@@ -165,7 +165,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             org = str(spec.attributes.get("org", ""))
             if org in org_by_name:
                 deps.add(org_by_name[org])
-        elif spec.kind in {"ruleset", "repository_secret"}:
+        elif spec.kind in {"ruleset", "repository_secret", "repository_environment"}:
             repo_ref = str(spec.attributes.get("repository", ""))
             if repo_ref in repo_by_full_name:
                 deps.add(repo_by_full_name[repo_ref])

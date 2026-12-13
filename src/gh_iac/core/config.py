@@ -19,6 +19,7 @@ ResourceKind = Literal[
     "organization_secret",
     "team",
     "repository",
+    "repository_environment",
     "repository_secret",
     "ruleset",
 ]
@@ -34,6 +35,7 @@ SUPPORTED_KINDS: tuple[ResourceKind, ...] = (
     "organization_secret",
     "team",
     "repository",
+    "repository_environment",
     "repository_secret",
     "ruleset",
 )

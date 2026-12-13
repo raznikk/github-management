@@ -170,6 +170,11 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                 method, f"repo:{m.group(1)}/{m.group(2)}", m.group(3), body
             )
 
+        # Repository Deployment Environments: /repos/{owner}/{repo}/environments/{env_name}
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/environments/([^/]+)", path)
+        if m:
+            return self._handle_environment(method, f"{m.group(1)}/{m.group(2)}", m.group(3), body)
+
         return self._response(404, {"message": f"Mock endpoint not found: {method} {path}"})
 
     def _handle_org(self, method: str, org: str, body: dict[str, Any]) -> httpx.Response:
@@ -402,6 +407,20 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                     for rs in rulesets
                 ]
             },
+            "environments": {
+                "nodes": [
+                    {
+                        "id": env["node_id"],
+                        "databaseId": env["id"],
+                        "name": env["name"],
+                        "waitTimer": env.get("wait_timer", 0),
+                        "preventSelfReview": env.get("prevent_self_review", False),
+                        "reviewers": env.get("reviewers", []),
+                        "deploymentBranchPolicy": env.get("deployment_branch_policy"),
+                    }
+                    for env in self.db.get("environments", {}).get(full_name, {}).values()
+                ]
+            },
         }
 
     def _find_repo_by_node_id(self, node_id: str) -> dict[str, Any] | None:
@@ -575,6 +594,37 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
             if name not in bucket:
                 return self._response(404, {"message": "Secret not found"})
             del bucket[name]
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_environment(
+        self, method: str, full_repo: str, env_name: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        envs_db: dict[str, dict[str, dict[str, Any]]] = self.db.setdefault("environments", {})
+        bucket = envs_db.setdefault(full_repo, {})
+        if method == "GET":
+            if env_name not in bucket:
+                return self._response(404, {"message": "Environment not found"})
+            return self._response(200, bucket[env_name])
+        if method == "PUT":
+            eid = bucket[env_name]["id"] if env_name in bucket else self._next_id()
+            env = {
+                "id": eid,
+                "node_id": f"EN_mock_{eid}",
+                "name": env_name,
+                "wait_timer": body.get("wait_timer", 0),
+                "prevent_self_review": body.get("prevent_self_review", False),
+                "reviewers": body.get("reviewers", []),
+                "deployment_branch_policy": body.get("deployment_branch_policy"),
+            }
+            bucket[env_name] = env
+            self._persist()
+            return self._response(200, env)
+        if method == "DELETE":
+            if env_name not in bucket:
+                return self._response(404, {"message": "Environment not found"})
+            del bucket[env_name]
             self._persist()
             return self._response(204)
         return self._response(405, {"message": "Method Not Allowed"})
