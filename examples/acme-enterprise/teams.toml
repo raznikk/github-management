@@ -1,0 +1,9 @@
+[team.platform]
+org = "acme"
+slug = "platform"
+name = "Platform Engineering"
+privacy = "closed"
+
+[team.platform.repos]
+"acme/svc-billing" = "maintain"
+"acme/svc-payments" = "admin"

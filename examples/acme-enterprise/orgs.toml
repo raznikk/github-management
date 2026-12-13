@@ -1,0 +1,4 @@
+[organization.acme]
+login = "acme"
+description = "Acme Engineering Organization (Managed by gh-iac)"
+two_factor_requirement_enabled = true

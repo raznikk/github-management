@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -15,6 +16,7 @@ from gh_iac.core.config import SUPPORTED_KINDS, LoadedWorkspace, ResourceKind, R
 from gh_iac.core.dag import CyclicDependencyError, UnknownDependencyError, infer_dependencies
 from gh_iac.core.diff import PlanAction, ResourcePlan, plan_resource, plan_unmanaged
 from gh_iac.core.engine import execute_dag
+from gh_iac.core.linter import LintSeverity, lint_workspace
 from gh_iac.core.loader import ConfigLoadError, load_workspace
 from gh_iac.core.state import (
     ResourceState,
@@ -110,6 +112,33 @@ def validate(
         f"[green]Valid workspace '{ws.project.name}'[/green]: "
         f"{len(ws.resources)} resource(s) across {len(batches)} DAG stage(s)."
     )
+
+
+@app.command()
+def lint(
+    config: Annotated[Path, typer.Option("--config", "-c", help="Workspace directory.")] = Path("."),
+    env: Annotated[str | None, typer.Option("--env", help="Optional overlay environment.")] = None,
+    strict: Annotated[bool, typer.Option("--strict", help="Treat warnings as errors.")] = False,
+    json_output: Annotated[bool, typer.Option("--json", help="Output machine-readable JSON.")] = False,
+) -> None:
+    """Run pre-flight governance and naming lint checks on TOML manifests."""
+    ws = _load_or_exit(config, env)
+    findings = lint_workspace(ws)
+    if json_output:
+        typer.echo(json.dumps([f.model_dump() for f in findings], indent=2))
+    elif not findings:
+        console.print(f"[green]Lint passed with 0 findings for '{ws.project.name}'.[/green]")
+    else:
+        for f in findings:
+            color = "red" if f.severity == LintSeverity.ERROR else "yellow"
+            console.print(
+                f"[{color}]{f.severity.value} [{f.code}][/{color}] "
+                f"{f.resource_id}: {f.message}"
+            )
+
+    has_error = any(f.severity == LintSeverity.ERROR for f in findings)
+    if has_error or (strict and findings):
+        raise typer.Exit(code=1)
 
 
 @app.command()

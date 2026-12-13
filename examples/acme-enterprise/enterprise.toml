@@ -1,0 +1,17 @@
+[enterprise_policy.acme-corp]
+enterprise = "acme-corp"
+default_repository_permission = "NONE"
+two_factor_required = "ENABLED"
+members_can_create_repositories = "PRIVATE"
+
+[enterprise_ip_allow_list.corporate-vpn]
+enterprise = "acme-corp"
+name = "Corporate VPN"
+allow_list_value = "203.0.113.0/24"
+is_active = true
+
+[enterprise_ip_allow_list.hq-office]
+enterprise = "acme-corp"
+name = "HQ Office"
+allow_list_value = "198.51.100.0/24"
+is_active = true

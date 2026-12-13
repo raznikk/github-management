@@ -1,0 +1,27 @@
+[repository.svc-billing]
+org = "acme"
+name = "svc-billing"
+description = "Billing microservice"
+visibility = "private"
+delete_branch_on_merge = true
+topics = ["billing", "tier-1"]
+
+[repository.svc-payments]
+org = "acme"
+name = "svc-payments"
+description = "Payments microservice"
+visibility = "private"
+delete_branch_on_merge = true
+topics = ["payments", "pci", "tier-1"]
+
+[ruleset.protect-billing-main]
+repository = "acme/svc-billing"
+name = "protect-main"
+target = "branch"
+enforcement = "active"
+
+[ruleset.protect-payments-main]
+repository = "acme/svc-payments"
+name = "protect-main"
+target = "branch"
+enforcement = "active"

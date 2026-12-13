@@ -1,0 +1,2 @@
+[repository.svc-payments]
+topics = ["payments", "pci", "tier-1", "prod-critical"]

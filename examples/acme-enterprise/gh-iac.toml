@@ -1,0 +1,14 @@
+name = "acme-enterprise"
+concurrency = 4
+
+[target]
+api_url = "https://api.github.com"
+mock = true
+
+[auth]
+method = "pat"
+token_env = "GITHUB_TOKEN"
+
+[state]
+backend = "local"
+path = ".gh-iac/state.json"
