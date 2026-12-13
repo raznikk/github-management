@@ -1,0 +1,1 @@
+"""GitHub resource providers."""
