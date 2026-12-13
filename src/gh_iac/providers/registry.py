@@ -21,6 +21,7 @@ from gh_iac.providers.governance import (
     SecurityAnalysisProvider,
 )
 from gh_iac.providers.organization import (
+    OrganizationMemberProvider,
     OrganizationProvider,
     OrganizationRulesetProvider,
     TeamProvider,
@@ -43,6 +44,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "emu_external_group": EMUExternalGroupProvider(client),
         "emu_team_mapping": EMUTeamMappingProvider(client),
         "organization": OrganizationProvider(client),
+        "organization_member": OrganizationMemberProvider(client),
         "organization_ruleset": OrganizationRulesetProvider(client),
         "organization_secret": OrganizationSecretProvider(client),
         "custom_repository_role": CustomRepositoryRoleProvider(client),

@@ -164,6 +164,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
         elif spec.kind in {
             "team",
             "repository",
+            "organization_member",
             "organization_secret",
             "organization_ruleset",
             "custom_repository_role",

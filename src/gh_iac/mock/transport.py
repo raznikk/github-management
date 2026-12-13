@@ -191,6 +191,11 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_org_ruleset(method, m.group(1), int(m.group(2)), body)
 
+        # Org Memberships: /orgs/{org}/memberships/{username}
+        m = re.fullmatch(r"/orgs/([^/]+)/memberships/([^/]+)", path)
+        if m:
+            return self._handle_org_membership(method, m.group(1), m.group(2), body)
+
         # Repo Contents API (used by GitHubStateBackend): /repos/{owner}/{repo}/contents/{path}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/contents/(.+)", path)
         if m:
@@ -738,6 +743,34 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                 return self._response(405, {"message": "Method Not Allowed"})
         return self._response(404, {"message": "Org ruleset not found"})
 
+    def _handle_org_membership(
+        self, method: str, org: str, username: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        db: dict[str, dict[str, dict[str, Any]]] = self.db.setdefault("org_memberships", {})
+        bucket = db.setdefault(org, {})
+        if method == "GET":
+            if username not in bucket:
+                return self._response(404, {"message": "Membership not found"})
+            return self._response(200, bucket[username])
+        if method == "PUT":
+            role = str(body.get("role", "member"))
+            entry = {
+                "username": username,
+                "role": role,
+                "state": "active",
+                "user": {"login": username},
+            }
+            bucket[username] = entry
+            self._persist()
+            return self._response(200, entry)
+        if method == "DELETE":
+            if username not in bucket:
+                return self._response(404, {"message": "Membership not found"})
+            del bucket[username]
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
     def _handle_repo_contents(
         self, method: str, full_repo: str, branch: str, file_path: str, body: dict[str, Any]
     ) -> httpx.Response:
@@ -989,6 +1022,17 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                                 "bypassActors": rs.get("bypass_actors", []),
                             }
                             for rs in self.db.get("org_rulesets", {}).get(login, [])
+                        ]
+                    },
+                    "membersWithRole": {
+                        "edges": [
+                            {
+                                "role": str(m.get("role", "member")).upper(),
+                                "node": {"login": uname},
+                            }
+                            for uname, m in self.db.get("org_memberships", {})
+                            .get(login, {})
+                            .items()
                         ]
                     },
                 }
