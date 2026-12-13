@@ -87,7 +87,7 @@ async def test_build_state_backend_factory(tmp_path: Path) -> None:
     assert isinstance(backend, LocalStateBackend)
     assert backend.path == tmp_path / "state.json"
 
-    with pytest.raises(StateBackendError, match="not yet implemented"):
+    with pytest.raises(StateBackendError, match="boto3"):
         build_state_backend(StateConfig(backend="s3"), root_dir=tmp_path)
 
 

@@ -231,6 +231,31 @@ def build_state_backend(
             path=config.path,
             branch=branch,
         )
-    raise StateBackendError(
-        f"State backend '{config.backend}' is not yet implemented in this MVP."
-    )
+    if config.backend in {"s3", "gcs", "azure"}:
+        from gh_iac.core.state_cloud import (
+            AzureBlobStateBackend,
+            GCSStateBackend,
+            S3StateBackend,
+        )
+
+        extras = config.model_extra or {}
+        passphrase_env = extras.get("encryption_passphrase_env")
+        passphrase = os.environ.get(str(passphrase_env)) if passphrase_env else None
+        if config.backend == "s3":
+            return S3StateBackend(
+                bucket=str(extras.get("bucket", "")),
+                key=config.path,
+                encryption_passphrase=passphrase,
+            )
+        if config.backend == "gcs":
+            return GCSStateBackend(
+                bucket=str(extras.get("bucket", "")),
+                key=config.path,
+                encryption_passphrase=passphrase,
+            )
+        return AzureBlobStateBackend(
+            container=str(extras.get("container", "")),
+            key=config.path,
+            encryption_passphrase=passphrase,
+        )
+    raise StateBackendError(f"Unsupported state backend '{config.backend}'.")
