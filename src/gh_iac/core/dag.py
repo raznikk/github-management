@@ -178,6 +178,7 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
             "organization_app_installation",
             "organization_runner_group",
             "organization_secret",
+            "dependabot_org_secret",
             "organization_variable",
             "organization_webhook",
             "organization_ruleset",
@@ -192,6 +193,8 @@ def infer_dependencies(resources: list[ResourceSpec]) -> DependencyGraph:
         elif spec.kind in {
             "ruleset",
             "repository_secret",
+            "dependabot_repo_secret",
+            "dependabot_settings",
             "repository_variable",
             "repository_actions_policy",
             "repository_environment",

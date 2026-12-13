@@ -170,6 +170,30 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                 method, f"repo:{m.group(1)}/{m.group(2)}", m.group(3), body
             )
 
+        # Dependabot Secrets Public Key & CRUD (Org & Repo)
+        m = re.fullmatch(r"/orgs/([^/]+)/dependabot/secrets/public-key", path)
+        if m and method == "GET":
+            return self._response(200, {"key_id": "mock-dep-org-key", "key": self._mock_pub_key_b64})
+        m = re.fullmatch(r"/orgs/([^/]+)/dependabot/secrets/([^/]+)", path)
+        if m:
+            return self._handle_actions_secret(method, f"dep-org:{m.group(1)}", m.group(2), body)
+
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/dependabot/secrets/public-key", path)
+        if m and method == "GET":
+            return self._response(200, {"key_id": "mock-dep-repo-key", "key": self._mock_pub_key_b64})
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/dependabot/secrets/([^/]+)", path)
+        if m:
+            return self._handle_actions_secret(
+                method, f"dep-repo:{m.group(1)}/{m.group(2)}", m.group(3), body
+            )
+
+        # Dependabot Vulnerability Alerts & Automated Security Fixes
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/(vulnerability-alerts|automated-security-fixes)", path)
+        if m:
+            return self._handle_dependabot_toggle(
+                method, f"{m.group(1)}/{m.group(2)}", m.group(3)
+            )
+
         # Repository Deployment Environments: /repos/{owner}/{repo}/environments/{env_name}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/environments/([^/]+)", path)
         if m:
@@ -745,6 +769,23 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
             if name not in bucket:
                 return self._response(404, {"message": "Secret not found"})
             del bucket[name]
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_dependabot_toggle(
+        self, method: str, full_repo: str, feature: str
+    ) -> httpx.Response:
+        db: dict[str, dict[str, bool]] = self.db.setdefault("dependabot_toggles", {})
+        bucket = db.setdefault(full_repo, {})
+        if method == "GET":
+            return self._response(204 if bucket.get(feature, False) else 404)
+        if method == "PUT":
+            bucket[feature] = True
+            self._persist()
+            return self._response(204)
+        if method == "DELETE":
+            bucket[feature] = False
             self._persist()
             return self._response(204)
         return self._response(405, {"message": "Method Not Allowed"})

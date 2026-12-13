@@ -17,6 +17,11 @@ from gh_iac.providers.apps import (
     OrganizationAppInstallationProvider,
 )
 from gh_iac.providers.base import ResourceProvider
+from gh_iac.providers.dependabot import (
+    DependabotOrgSecretProvider,
+    DependabotRepoSecretProvider,
+    DependabotSettingsProvider,
+)
 from gh_iac.providers.enterprise import (
     EMUExternalGroupProvider,
     EMUSCIMUserProvider,
@@ -78,6 +83,7 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "organization_member": OrganizationMemberProvider(client),
         "organization_ruleset": OrganizationRulesetProvider(client),
         "organization_secret": OrganizationSecretProvider(client),
+        "dependabot_org_secret": DependabotOrgSecretProvider(client),
         "organization_variable": OrganizationVariableProvider(client),
         "organization_webhook": OrganizationWebhookProvider(client),
         "custom_organization_role": CustomOrganizationRoleProvider(client),
@@ -91,6 +97,8 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "repository_deploy_key": RepositoryDeployKeyProvider(client),
         "repository_environment": RepositoryEnvironmentProvider(client),
         "repository_secret": RepositorySecretProvider(client),
+        "dependabot_repo_secret": DependabotRepoSecretProvider(client),
+        "dependabot_settings": DependabotSettingsProvider(client),
         "repository_variable": RepositoryVariableProvider(client),
         "repository_webhook": RepositoryWebhookProvider(client),
         "ruleset": RepositoryRulesetProvider(client),
