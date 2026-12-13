@@ -183,6 +183,14 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_custom_role(method, m.group(1), int(m.group(2)), body)
 
+        # Repo Contents API (used by GitHubStateBackend): /repos/{owner}/{repo}/contents/{path}
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/contents/(.+)", path)
+        if m:
+            branch = request.url.params.get("ref") or str(body.get("branch", "main"))
+            return self._handle_repo_contents(
+                method, f"{m.group(1)}/{m.group(2)}", branch, m.group(3), body
+            )
+
         return self._response(404, {"message": f"Mock endpoint not found: {method} {path}"})
 
     def _handle_org(self, method: str, org: str, body: dict[str, Any]) -> httpx.Response:
@@ -678,6 +686,40 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                     return self._response(204)
                 return self._response(405, {"message": "Method Not Allowed"})
         return self._response(404, {"message": "Custom role not found"})
+
+    def _handle_repo_contents(
+        self, method: str, full_repo: str, branch: str, file_path: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        contents_db: dict[str, dict[str, dict[str, Any]]] = self.db.setdefault("repo_contents", {})
+        bucket = contents_db.setdefault(f"{full_repo}@{branch}", {})
+        if method == "GET":
+            if file_path not in bucket:
+                return self._response(404, {"message": "Not Found"})
+            return self._response(200, bucket[file_path])
+        if method == "PUT":
+            existing = bucket.get(file_path)
+            if existing is not None and body.get("sha") != existing["sha"]:
+                return self._response(409, {"message": "SHA mismatch"})
+            new_sha = f"sha_{self._next_id()}"
+            entry = {
+                "path": file_path,
+                "sha": new_sha,
+                "content": body.get("content", ""),
+                "encoding": "base64",
+            }
+            bucket[file_path] = entry
+            self._persist()
+            return self._response(200 if existing else 201, {"content": entry})
+        if method == "DELETE":
+            existing = bucket.get(file_path)
+            if existing is None:
+                return self._response(404, {"message": "Not Found"})
+            if body.get("sha") != existing["sha"]:
+                return self._response(409, {"message": "SHA mismatch"})
+            del bucket[file_path]
+            self._persist()
+            return self._response(200, {"commit": {"sha": f"del_{self._next_id()}"}})
+        return self._response(405, {"message": "Method Not Allowed"})
 
     def _handle_graphql(self, body: dict[str, Any]) -> httpx.Response:
         query = str(body.get("query", ""))

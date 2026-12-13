@@ -205,13 +205,32 @@ class LocalStateBackend:
             await self.unlock()
 
 
-def build_state_backend(config: StateConfig, *, root_dir: Path) -> StateBackend:
+def build_state_backend(
+    config: StateConfig,
+    *,
+    root_dir: Path,
+    client: Any = None,
+) -> StateBackend:
     """Instantiate the configured `StateBackend` from `StateConfig`."""
     if config.backend == "local":
         state_path = Path(config.path)
         if not state_path.is_absolute():
             state_path = root_dir / state_path
         return LocalStateBackend(state_path)
+    if config.backend == "github":
+        from gh_iac.core.state_github import GitHubStateBackend
+
+        if client is None:
+            raise StateBackendError("GitHub state backend requires an active GitHubClient.")
+        extras = config.model_extra or {}
+        repo = str(extras.get("repository", ""))
+        branch = str(extras.get("branch", "gh-iac-state"))
+        return GitHubStateBackend(
+            client=client,
+            repository=repo,
+            path=config.path,
+            branch=branch,
+        )
     raise StateBackendError(
         f"State backend '{config.backend}' is not yet implemented in this MVP."
     )
