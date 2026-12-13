@@ -6,6 +6,10 @@ from gh_iac.core.client import GitHubClient
 from gh_iac.core.config import ResourceKind
 from gh_iac.providers.base import ResourceProvider
 from gh_iac.providers.enterprise import (
+    EMUExternalGroupProvider,
+    EMUSCIMUserProvider,
+    EMUTeamMappingProvider,
+    EnterpriseAuditStreamProvider,
     EnterpriseIPAllowListProvider,
     EnterpriseOrganizationProvider,
     EnterprisePolicyProvider,
@@ -20,6 +24,10 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "enterprise_policy": EnterprisePolicyProvider(client),
         "enterprise_ip_allow_list": EnterpriseIPAllowListProvider(client),
         "enterprise_organization": EnterpriseOrganizationProvider(client),
+        "enterprise_audit_stream": EnterpriseAuditStreamProvider(client),
+        "emu_scim_user": EMUSCIMUserProvider(client),
+        "emu_external_group": EMUExternalGroupProvider(client),
+        "emu_team_mapping": EMUTeamMappingProvider(client),
         "organization": OrganizationProvider(client),
         "team": TeamProvider(client),
         "repository": RepositoryProvider(client),
