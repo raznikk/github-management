@@ -54,8 +54,11 @@ from gh_iac.providers.platform import (
     OrganizationPackageProvider,
 )
 from gh_iac.providers.repository import (
+    RepositoryAutolinkProvider,
+    RepositoryCollaboratorProvider,
     RepositoryDeployKeyProvider,
     RepositoryEnvironmentProvider,
+    RepositoryPagesProvider,
     RepositoryProvider,
     RepositoryRulesetProvider,
     RepositoryWebhookProvider,
@@ -96,8 +99,11 @@ def build_provider_registry(client: GitHubClient) -> dict[ResourceKind, Resource
         "team": TeamProvider(client),
         "repository": RepositoryProvider(client),
         "repository_actions_policy": RepositoryActionsPolicyProvider(client),
+        "repository_autolink": RepositoryAutolinkProvider(client),
+        "repository_collaborator": RepositoryCollaboratorProvider(client),
         "repository_deploy_key": RepositoryDeployKeyProvider(client),
         "repository_environment": RepositoryEnvironmentProvider(client),
+        "repository_pages": RepositoryPagesProvider(client),
         "repository_secret": RepositorySecretProvider(client),
         "dependabot_repo_secret": DependabotRepoSecretProvider(client),
         "dependabot_settings": DependabotSettingsProvider(client),

@@ -199,6 +199,28 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
         if m:
             return self._handle_org_package(method, m.group(1), m.group(2), m.group(3))
 
+        # Repo Collaborators: /repos/{owner}/{repo}/collaborators/{username}
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/collaborators/([^/]+)", path)
+        if m:
+            return self._handle_repo_collaborator(
+                method, f"{m.group(1)}/{m.group(2)}", m.group(3), body
+            )
+
+        # Repo Autolinks: /repos/{owner}/{repo}/autolinks[/{id}]
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/autolinks", path)
+        if m:
+            return self._handle_repo_autolinks(method, f"{m.group(1)}/{m.group(2)}", body)
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/autolinks/(\d+)", path)
+        if m:
+            return self._handle_repo_autolink(
+                method, f"{m.group(1)}/{m.group(2)}", int(m.group(3))
+            )
+
+        # Repo Pages: /repos/{owner}/{repo}/pages
+        m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/pages", path)
+        if m:
+            return self._handle_repo_pages(method, f"{m.group(1)}/{m.group(2)}", body)
+
         # Repository Deployment Environments: /repos/{owner}/{repo}/environments/{env_name}
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)/environments/([^/]+)", path)
         if m:
@@ -601,6 +623,14 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                     for env in self.db.get("environments", {}).get(full_name, {}).values()
                 ]
             },
+            "collaborators": {
+                "edges": [
+                    {"permission": str(perm).upper(), "node": {"login": uname}}
+                    for uname, perm in self.db.get("repo_collaborators", {})
+                    .get(full_name, {})
+                    .items()
+                ]
+            },
         }
 
     def _find_repo_by_node_id(self, node_id: str) -> dict[str, Any] | None:
@@ -812,6 +842,80 @@ class MockGitHubTransport(httpx.AsyncBaseTransport):
                     return self._response(204)
                 return self._response(405, {"message": "Method Not Allowed"})
         return self._response(404, {"message": "Package not found"})
+
+    def _handle_repo_collaborator(
+        self, method: str, full_repo: str, username: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        bucket: dict[str, str] = self.db.setdefault("repo_collaborators", {}).setdefault(
+            full_repo, {}
+        )
+        if method == "PUT":
+            bucket[username] = str(body.get("permission", "push"))
+            self._persist()
+            return self._response(204)
+        if method == "DELETE":
+            bucket.pop(username, None)
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_repo_autolinks(
+        self, method: str, full_repo: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        items: list[dict[str, Any]] = self.db.setdefault("repo_autolinks", {}).setdefault(
+            full_repo, []
+        )
+        if method == "GET":
+            return self._response(200, items)
+        if method == "POST":
+            aid = self._next_id()
+            link = {
+                "id": aid,
+                "key_prefix": body.get("key_prefix", ""),
+                "url_template": body.get("url_template", ""),
+                "is_alphanumeric": bool(body.get("is_alphanumeric", True)),
+            }
+            items.append(link)
+            self._persist()
+            return self._response(201, link)
+        return self._response(405, {"message": "Method Not Allowed"})
+
+    def _handle_repo_autolink(
+        self, method: str, full_repo: str, link_id: int
+    ) -> httpx.Response:
+        items: list[dict[str, Any]] = self.db.setdefault("repo_autolinks", {}).get(full_repo, [])
+        for idx, link in enumerate(items):
+            if link["id"] == link_id:
+                if method == "GET":
+                    return self._response(200, link)
+                if method == "DELETE":
+                    items.pop(idx)
+                    self._persist()
+                    return self._response(204)
+                return self._response(405, {"message": "Method Not Allowed"})
+        return self._response(404, {"message": "Autolink not found"})
+
+    def _handle_repo_pages(
+        self, method: str, full_repo: str, body: dict[str, Any]
+    ) -> httpx.Response:
+        pages_db: dict[str, dict[str, Any]] = self.db.setdefault("repo_pages", {})
+        if method == "GET":
+            if full_repo not in pages_db:
+                return self._response(404, {"message": "Pages not enabled"})
+            return self._response(200, pages_db[full_repo])
+        if method in {"POST", "PUT"}:
+            entry = pages_db.setdefault(
+                full_repo,
+                {"source": {"branch": "main", "path": "/"}, "cname": None, "https_enforced": True},
+            )
+            entry.update(body)
+            self._persist()
+            return self._response(201 if method == "POST" else 204, entry if method == "POST" else None)
+        if method == "DELETE":
+            pages_db.pop(full_repo, None)
+            self._persist()
+            return self._response(204)
+        return self._response(405, {"message": "Method Not Allowed"})
 
     def _handle_environment(
         self, method: str, full_repo: str, env_name: str, body: dict[str, Any]
